@@ -2,6 +2,8 @@
 
 A desktop-first isometric management game about running a wood-products yard. You buy logs, place equipment, hire crew, and choose what to make. Workers haul everything automatically. Every stack, cart, and stalled saw is visible in the yard, and the inspector explains each stall.
 
+**Play:** https://watsoncolin.github.io/timber-yard/ (deployed from `main` by GitHub Actions after the tests pass)
+
 Built from `timber-yard-production-handoff.md`. The handoff is the spec. The earlier prototype was not used.
 
 ```sh
