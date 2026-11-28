@@ -120,7 +120,7 @@ body.drawer-open #log { display: none; }
 #tip .bad { color: var(--bad); } #tip .ok { color: var(--ok); }
 
 /* dialog */
-#overlay { position: absolute; inset: 0; background: #0009; display: grid; place-items: center; }
+#overlay { position: absolute; inset: 0; z-index: 10; background: #0009; display: grid; place-items: center; }
 #dialog { width: min(520px, 92vw); background: var(--panel); border: 1px solid #000; border-radius: 14px; padding: 22px 24px; box-shadow: 0 20px 60px #000a; }
 #dialog h1 { font: 700 38px/1 var(--display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin: 0 0 4px; }
 #dialog .kicker { font: 600 12px var(--display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-faint); }
