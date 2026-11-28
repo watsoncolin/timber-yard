@@ -112,3 +112,14 @@ describe('conveyors', () => {
     expect(m.beltTile.length).toBe(m.w * m.h);
   });
 });
+
+describe('factory showcase', () => {
+  it('builds every station and belt in the plan and runs a day cleanly', async () => {
+    const { factoryYard, DAY_TICKS } = await import('../src/sim');
+    const { w, failures } = factoryYard();
+    expect(failures).toEqual([]);
+    expect(Object.keys(w.belts).length).toBeGreaterThanOrEqual(50);
+    runChecked(w, DAY_TICKS, 11);
+    expect(w.stats.shippedUnits).toBeGreaterThan(100);
+  }, 30000);
+});

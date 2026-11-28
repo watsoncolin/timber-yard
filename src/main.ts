@@ -1,6 +1,6 @@
 import {
   apply, BUILDINGS, CHAPTERS, diagnose, bestMoveRotation, planBelt, canBuildBelt, describeBelt, isSource, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
-  landCost, serialize, step, loadFirst, BOTTLENECK_CHOICES, type BottleneckChoice, bigYard, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
+  landCost, serialize, step, loadFirst, factoryYard, BOTTLENECK_CHOICES, type BottleneckChoice, bigYard, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
 } from './sim';
 import { Renderer, type ViewState } from './render/renderer';
 import { UI, placementTip, moveTip, type Game, type Settings, type Tool } from './ui/ui';
@@ -110,9 +110,11 @@ const ui = new UI(game);
 function save() {
   if ((window as unknown as { saveDisabled?: boolean }).saveDisabled) return;
   try {
-    const prev = localStorage.getItem(SAVE_KEY);
-    if (prev) localStorage.setItem(LAST_GOOD_KEY, prev);
-    localStorage.setItem(SAVE_KEY, serialize(game.w));
+    // the factory showcase keeps its own slot so it never overwrites a campaign
+    const [key, lastGood] = game.w.chapterFlags.factory ? [`${SAVE_KEY}-factory`, `${LAST_GOOD_KEY}-factory`] : [SAVE_KEY, LAST_GOOD_KEY];
+    const prev = localStorage.getItem(key);
+    if (prev) localStorage.setItem(lastGood, prev);
+    localStorage.setItem(key, serialize(game.w));
     game.lastSave = performance.now();
   } catch (e) {
     console.warn('save failed', e);
@@ -131,9 +133,10 @@ function loadSaved(): World | null {
   return r.world;
 }
 
-function newGame(scenario: Scenario) {
+function newGame(scenario: Scenario | 'factory') {
   const seed = (Math.random() * 2 ** 31) | 0;
-  setWorld(createWorld(seed, scenario));
+  setWorld(scenario === 'factory' ? factoryYard(seed).w : createWorld(seed, scenario));
+  if (scenario === 'factory') { renderer.cam.zoom = 1.45; renderer.centerOn(game.w, 10.5, 4.5); }
   save();
 }
 
@@ -215,11 +218,13 @@ function showTitle() {
       ${saved ? `<button class="btn" data-d="cont">Continue · day ${Math.floor(saved.tick / (90 * TPS)) + 1}, ${money(saved.cash)}</button>` : ''}
       <button class="btn ${saved ? 'ghost' : ''}" data-d="new">New campaign</button>
       <button class="btn ghost" data-d="fix" title="One splitter, $100, a board contract. Three days.">Economy fixture</button>
+      <button class="btn ghost" data-d="factory" title="A finished plant: 29 stations and 51 conveyors on a big lot. Watch it run, or take it apart.">Factory showcase</button>
       <button class="btn ghost" data-d="imp">Import save…</button>
     </div>${HELP}`, () => bind({
     cont: () => { setWorld(saved!); closeDialog(false); game.paused = false; },
     new: () => { newGame('campaign'); closeDialog(false); showChapter(1); },
     fix: () => { newGame('fixture'); closeDialog(false); game.paused = false; game.setTool('goals'); },
+    factory: () => { newGame('factory'); closeDialog(false); game.paused = false; game.speed = 2; },
     imp: importSave,
   }));
 }
@@ -636,6 +641,10 @@ if (params.has('playtest') && !game.settings.playtest) {
   // opened from a playtest link: ask once, then continue to the title screen
   showTitle();
   startPlaytest(() => showTitle());
+} else if (params.has('factory')) {
+  newGame('factory');
+  game.paused = false;
+  game.speed = 2;
 } else if (params.has('bench')) {
   // Profiling scenario (handoff §8): 30x30, 40 stations, 30 workers. Not saved.
   setWorld(bigYard().w);

@@ -151,7 +151,7 @@ export class UI {
       <div class="stat"><small>Cash</small><b class="${w.cash < 0 ? 'neg' : ''}">${money(w.cash)}</b></div>
       <div class="stat"><small>Day ${d} · ${seasonOf(d).name}</small><div class="clock"><span style="width:${pct(dayTick(w) / DAY_TICKS)}"></span></div></div>
       <div class="stat"><small>Payroll in ${secs(ticksToDayEnd(w))}</small><b class="${w.cash < pay ? 'neg' : ''}">${money(pay)}</b></div>
-      <div class="stat"><small>Chapter ${Math.min(w.chapter, 4)}</small><b style="font:600 15px var(--display)">${w.chapterFlags.fixture ? 'Economy fixture' : w.chapterFlags.sandbox ? 'Sandbox' : esc(chapterDef(w.chapter).title)}</b></div>
+      <div class="stat"><small>${w.chapterFlags.factory ? 'Scenario' : `Chapter ${Math.min(w.chapter, 4)}`}</small><b style="font:600 15px var(--display)">${w.chapterFlags.fixture ? 'Economy fixture' : w.chapterFlags.factory ? 'Factory showcase' : w.chapterFlags.sandbox ? 'Sandbox' : esc(chapterDef(w.chapter).title)}</b></div>
       <div class="spacer"></div>
       <div class="speeds" role="group" aria-label="Simulation speed">
         ${speeds.map(([s, l]) => `<button data-act="speed:${s}" aria-pressed="${s === 0 ? g.paused : !g.paused && g.speed === s}" title="${s === 0 ? 'Pause (Space)' : `${s}× speed`}">${l}</button>`).join('')}
