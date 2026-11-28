@@ -7,7 +7,7 @@ import {
   addBuilding, addWorker, available, buf, buildingAt, day, DIRS, findKind, idx, inMap, isOwned, isWalkable,
   ledger, log, makeQuote, newId, quoteFor, serviceTile, total, get, isFixedDock,
 } from './world';
-import { distanceField, pathTo } from './path';
+import { pathTo } from './path';
 import { buyerName } from './market';
 import { money, pickPad, maxPadSpace, pads } from './logistics';
 import { milestoneProgress } from './campaign';
@@ -23,34 +23,44 @@ export function canAfford(w: World, cost: number): Result {
 
 /** All service tiles and worker positions must remain connected to the receiving pad. */
 function connectivityOk(w: World, blockX: number, blockY: number, extraService?: [number, number], vacate?: string): Result {
-  const i = idx(w, blockX, blockY);
-  const prev = w.tileBuilding[i];
+  // A "what if" probe: the tile at (blockX, blockY) becomes solid and, for a move, the station's old tile opens up.
+  // It runs its own uncached search; the shared path cache is keyed by map version and must only ever see the real map.
   const moving = vacate ? w.buildings[vacate] : null;
-  const vi = moving ? idx(w, moving.x, moving.y) : -1;
-  if (moving) w.tileBuilding[vi] = null;
-  w.tileBuilding[i] = '__probe';
-  w.mapVersion += 1000000; // isolate probe from the path cache
-  try {
-    const recv = findKind(w, 'receiving')[0];
-    const [rx, ry] = serviceTile(recv);
-    const f = distanceField(w, rx, ry);
-    const reach = (x: number, y: number) => isWalkable(w, x, y) && f[idx(w, x, y)] >= 0;
-    if (extraService && !reach(extraService[0], extraService[1])) return no('Its service tile would not be reachable from receiving');
-    for (const b of Object.values(w.buildings)) {
-      if (b.id === vacate) continue;
-      const [sx, sy] = serviceTile(b);
-      if (!reach(sx, sy)) return no(`Would cut off access to the ${BUILDINGS[b.kind].name}`);
+  const blocked = idx(w, blockX, blockY);
+  const opened = moving ? idx(w, moving.x, moving.y) : -1;
+  const walk = (x: number, y: number) => {
+    if (!isOwned(w, x, y)) return false;
+    const i = idx(w, x, y);
+    if (i === blocked) return false;
+    return i === opened || !w.tileBuilding[i];
+  };
+  const recv = findKind(w, 'receiving')[0];
+  const [rx, ry] = serviceTile(recv);
+  const seen = new Uint8Array(w.w * w.h);
+  if (walk(rx, ry)) {
+    const q = [rx, ry];
+    seen[idx(w, rx, ry)] = 1;
+    for (let k = 0; k < q.length; k += 2) {
+      for (const [dx, dy] of DIRS) {
+        const nx = q[k] + dx, ny = q[k + 1] + dy;
+        if (!walk(nx, ny) || seen[idx(w, nx, ny)]) continue;
+        seen[idx(w, nx, ny)] = 1;
+        q.push(nx, ny);
+      }
     }
-    for (const wk of w.workers) {
-      if (wk.x === blockX && wk.y === blockY) return no(`${wk.name} is standing there`);
-      if (wk.path[0] && wk.path[0][0] === blockX && wk.path[0][1] === blockY) return no(`${wk.name} is walking through`);
-    }
-    return ok;
-  } finally {
-    w.tileBuilding[i] = prev;
-    if (moving) w.tileBuilding[vi] = moving.id;
-    w.mapVersion -= 1000000;
   }
+  const reach = (x: number, y: number) => inMap(w, x, y) && walk(x, y) && seen[idx(w, x, y)] === 1;
+  if (extraService && !reach(extraService[0], extraService[1])) return no('Its service tile would not be reachable from the log pad');
+  for (const b of Object.values(w.buildings)) {
+    if (b.id === vacate) continue;
+    const [sx, sy] = serviceTile(b);
+    if (!reach(sx, sy)) return no(`Would cut off access to the ${BUILDINGS[b.kind].name}`);
+  }
+  for (const wk of w.workers) {
+    if (wk.x === blockX && wk.y === blockY) return no(`${wk.name} is standing there`);
+    if (wk.path[0] && wk.path[0][0] === blockX && wk.path[0][1] === blockY) return no(`${wk.name} is walking through`);
+  }
+  return ok;
 }
 
 export function chapterUnlocked(w: World, kind: BuildingKind) {
