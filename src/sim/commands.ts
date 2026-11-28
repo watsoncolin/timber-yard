@@ -8,6 +8,7 @@ import {
   ledger, log, makeQuote, newId, quoteFor, serviceTile, total, get, isFixedDock,
 } from './world';
 import { pathTo } from './path';
+import { beltsOf, buildBelt, canBuildBelt, removeBelt } from './belts';
 import { buyerName } from './market';
 import { money, pickPad, maxPadSpace, pads } from './logistics';
 import { milestoneProgress } from './campaign';
@@ -74,6 +75,7 @@ export function canPlace(w: World, kind: BuildingKind, x: number, y: number, rot
   if (!inMap(w, x, y)) return no('Outside the yard');
   if (!isOwned(w, x, y)) return no(`You don't own this plot. Buy it for ${money(landCost(w.landBought))}`);
   if (buildingAt(w, x, y)) return no('Tile is occupied');
+  if (w.beltTile[idx(w, x, y)]) return no('A conveyor runs here. Remove it first.');
   if (DOCK_KINDS.includes(kind)) {
     if (y !== 0) return no('Docks need road frontage: place on the front row, next to the road');
     if (rot !== 0) return no('Docks face the road, with the service side toward the yard');
@@ -106,6 +108,8 @@ export function canMove(w: World, id: string, x: number, y: number, rot: number)
   if (!isOwned(w, x, y)) return no(`You don't own this plot. Buy it for ${money(landCost(w.landBought))}`);
   const other = buildingAt(w, x, y);
   if (other && other.id !== id) return no('Tile is occupied');
+  if (beltsOf(w, id).length) return no('Conveyors are attached. Remove them first.');
+  if (w.beltTile[idx(w, x, y)]) return no('A conveyor runs here');
   if (DOCK_KINDS.includes(b.kind) && (y !== 0 || rot !== 0)) return no('Docks need road frontage: front row, facing the yard');
   const [sx, sy] = serviceTile({ x, y, rot });
   const own = sx === b.x && sy === b.y; // service tile on the spot it is leaving is fine
@@ -126,7 +130,7 @@ export function canUndo(w: World, id: string): Result {
   const b = w.buildings[id];
   if (!b || b.placedTick === undefined || b.cost === 0) return no('Nothing to undo');
   if (w.tick - b.placedTick > UNDO_TICKS) return no('Too late to undo. Remove it instead.');
-  if (b.cycle || b.cycles > 0 || b.upgrades.length) return no('Already in use');
+  if (b.cycle || b.cycles > 0 || b.upgrades.length || beltsOf(w, id).length) return no('Already in use');
   for (const bid of Object.values(b.buffers)) {
     const x = w.bufferList[bid];
     if (total(x.stock) || x.inbound || total(x.claimed)) return no('Already in use');
@@ -319,6 +323,18 @@ export function apply(w: World, c: Command): Result {
       const wk = w.workers.find((k) => k.id === c.id)!;
       wk.leaving = true;
       log(w, 'info', `${wk.name} will finish ${wk.cargo ? 'this haul' : 'up'} and leave. Payroll drops to ${money((w.workers.length - 1) * WAGE_PER_DAY)}/day.`);
+      return ok;
+    }
+    case 'belt': {
+      const r = canBuildBelt(w, c.src, c.dst);
+      if (!r.ok) return r;
+      buildBelt(w, c.src, c.dst);
+      return ok;
+    }
+    case 'removeBelt': {
+      if (!w.belts[c.id]) return no('No such conveyor');
+      removeBelt(w, c.id);
+      log(w, 'build', 'Conveyor removed. Items on it were delivered.');
       return ok;
     }
     case 'cancelRemove': {

@@ -20,6 +20,11 @@ export function checkInvariants(w: World): string[] {
   for (const b of Object.values(w.buildings)) {
     if (b.cycle) for (const o of b.cycle.outputs) inbound.set(o.buffer, (inbound.get(o.buffer) ?? 0) + o.qty);
   }
+  for (const c of Object.values(w.belts)) {
+    for (const it of c.items) inbound.set(it.dstBuf, (inbound.get(it.dstBuf) ?? 0) + 1);
+    for (let i = 1; i < c.items.length; i++) if (c.items[i].pos > c.items[i - 1].pos) errs.push(`${c.id} items out of order`);
+    if (!w.buildings[c.src] || !w.buildings[c.dst]) errs.push(`${c.id} has a missing end`);
+  }
   for (const t of w.trucks) {
     const pad = w.buildings[t.pad];
     if (!pad) { errs.push(`${t.id} targets a missing pad`); continue; }
@@ -44,6 +49,7 @@ export function checkInvariants(w: World): string[] {
     let here = 0;
     for (const b of Object.values(w.bufferList)) here += get(b.stock, item);
     for (const wk of w.workers) if (wk.cargo?.item === item) here += wk.cargo.qty;
+    for (const c of Object.values(w.belts)) for (const it of c.items) if (it.item === item) here++;
     const s = w.stats;
     const expect = get(s.received, item) + get(s.produced, item) - get(s.consumed, item) - get(s.sold, item) - get(s.disposed, item);
     if (here !== expect) errs.push(`conservation ${item}: ${here} present, ${expect} expected`);

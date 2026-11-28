@@ -47,6 +47,14 @@ export const HINTS: Hint[] = [
     when: (w) => w.chapter >= 2 && (w.days[w.days.length - 2]?.stalls.shipping_full ?? 0) > 20 * 20 && findKind(w, 'shipping').length < 2,
     done: (w) => findKind(w, 'shipping').length >= 2,
   },
+  {
+    id: 'conveyors', text: 'A big crew spends half its time walking back empty-handed. The Conveyors upgrade (Routing) moves goods between stations with no worker at all.', tool: 'upgrades',
+    when: (w) => w.workers.length >= 6 && !w.upgrades.includes('conveyors') && crewBusy(w) > 0.85, done: (w) => w.upgrades.includes('conveyors'),
+  },
+  {
+    id: 'lay-belts', text: 'Conveyors are unlocked. In Build, choose Conveyor, click a station to take from, then the station to deliver to. Machine-to-dock belts save the most walking.', tool: 'build',
+    when: (w) => w.upgrades.includes('conveyors'), done: (w) => Object.keys(w.belts).length >= 2,
+  },
   // Chapter 1
   { id: 'c1-splitter', text: 'Open Build and place a log splitter. A worker serves it from the dotted tile in front.', tool: 'build', when: (w) => w.chapter === 1, done: (w) => has(w, 'splitter') },
   { id: 'c1-truck', text: 'Open Logs and order a mixed load. It arrives on the road in a few seconds.', tool: 'logs', when: (w) => w.chapter === 1 && has(w, 'splitter'), done: (w) => w.stats.deliveries > 0 || w.trucks.length > 0 },

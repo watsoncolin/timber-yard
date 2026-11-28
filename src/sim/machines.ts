@@ -2,6 +2,7 @@ import { BUILDINGS, CHUTE_INTERVAL, type ItemId, type RecipeDef } from './conten
 import type { Building, Fx, World } from './types';
 import { add, available, buf, DIRS, buildingAt, findKind, space, total, log, ledger } from './world';
 import { inputAccepts } from './rules';
+import { removeBelt } from './belts';
 
 export function cycleTicks(b: Building, r: RecipeDef) {
   return b.upgrades.includes('drive') ? Math.round(r.ticks * 0.75) : r.ticks;
@@ -133,6 +134,8 @@ export function finalizeRemovals(w: World) {
     const bufs = Object.values(b.buffers).map((id) => w.bufferList[id]);
     if (bufs.some((x) => total(x.stock) > 0 || x.inbound > 0 || total(x.claimed) > 0)) continue;
     if (w.trucks.some((t) => t.pad === b.id)) continue; // a truck is still headed here
+    if (Object.values(w.belts).some((c) => c.dst === b.id && c.items.length)) continue; // belt still delivering
+    for (const c of Object.values(w.belts)) if (c.src === b.id || c.dst === b.id) removeBelt(w, c.id);
     for (const x of bufs) delete w.bufferList[x.id];
     delete w.buildings[b.id];
     delete w.vans[b.id];

@@ -22,6 +22,8 @@ export const migrations: Record<number, (w: any) => any> = {
   },
   // 3 -> 4: recipe share tallies for contracts
   3: (w) => ({ ...w, shareCounts: {} }),
+  // 4 -> 5: conveyors
+  4: (w) => ({ ...w, belts: {}, beltTile: new Array(w.w * w.h).fill(0) }),
 };
 
 export function deserialize(text: string): World {

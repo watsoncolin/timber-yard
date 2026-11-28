@@ -1,7 +1,7 @@
 import {
   BUILDINGS, BUILD_ORDER, ITEMS, MAX_ACTIVE_CONTRACTS, PICKUP_COST, SELLABLE, STATION_UPGRADES, STATION_UPGRADE_MIN_CYCLES,
   TPS, TRUCKS, UPGRADES, WAGE_PER_DAY, buf, buyerName, canHire, canOrder, canPickup, canRemove, canRotate,
-  canStationUpgrade, canUpgrade, canUndo, canFire, canMove, MOVE_COST, UNDO_TICKS, chapterDef, chapterUnlocked, day, diagnose, hireCost, landCost, milestoneProgress,
+  canStationUpgrade, canUpgrade, canUndo, BELT_TILE_COST, beltsOf, describeBelt, canFire, canMove, MOVE_COST, UNDO_TICKS, chapterDef, chapterUnlocked, day, diagnose, hireCost, landCost, milestoneProgress,
   money, nextPayroll, quoteFor, seasonOf, spotPrice, ticksToDayEnd, topStall, total, unlockedProducts, utilShare,
   DAY_TICKS, CHAPTERS, canPlace, get, type StallCause, BOTTLENECK_CHOICES, type Building, type Command, type ItemId, type Result, type SellableId,
   type StationUpgradeId, type UpgradeId, type World, type FeedMode, pads, logsOnHand, dayTick, isFixedDock, DOCK_KINDS,
@@ -19,7 +19,9 @@ export interface Game {
   speed: number;
   paused: boolean;
   tool: Tool | null;
-  selected: { kind: 'building' | 'worker'; id: string } | null;
+  selected: { kind: 'building' | 'worker' | 'belt'; id: string } | null;
+  beltMode: boolean;
+  startBelt(on: boolean): void;
   buildKind: string | null;
   confirmRemove: string | null;
   settings: Settings;
@@ -180,7 +182,13 @@ export class UI {
   }
 
   private build(w: World) {
-    return BUILD_ORDER.map((k) => {
+    const hasBelts = w.upgrades.includes('conveyors');
+    const belt = `<div class="card ${hasBelts ? '' : 'locked'} ${this.g.beltMode ? 'sel' : ''}">
+        <div class="row"><span class="title"><i class="chip" style="background:#3a3e43"></i>Conveyor</span><b class="num">${money(BELT_TILE_COST)}/tile</b></div>
+        <div class="meta">Carries goods from one station to another with no worker: logs to saws, boards to benches, offcuts to grinders, goods to the dock. Workers step over belts; belts can cross.</div>
+        <div class="btns">${hasBelts ? (this.g.beltMode ? btn('Done', 'beltmode:off', true, 'ghost') : btn('Lay conveyors', 'beltmode:on')) : '<span class="why">Requires the Conveyors upgrade (Routing)</span>'}</div>
+      </div>`;
+    return belt + BUILD_ORDER.map((k) => {
       const d = BUILDINGS[k];
       const unlocked = chapterUnlocked(w, k);
       const sel = this.g.buildKind === k;
@@ -380,6 +388,16 @@ export class UI {
   private inspector(w: World): string {
     const sel = this.g.selected;
     if (!sel) return '';
+    if (sel.kind === 'belt') {
+      const c = w.belts[sel.id];
+      if (!c) return '';
+      const d = describeBelt(w, c);
+      const cap = c.tiles.length * 2;
+      return `<button class="close" data-act="desel" aria-label="Close">×</button><h2><i class="chip" style="background:#3a3e43"></i>Conveyor</h2>
+        <div class="status ${c.items.length ? 'ok' : 'info'}"><b>${esc(d.from)} → ${esc(d.to)}</b><span>Carries ${esc(d.carries.join(', '))}. Loads one item a second when the destination has room and your sales policy allows it.</span></div>
+        <div class="kv"><span>Length</span><span>${c.tiles.length} tiles</span><span>On the belt</span><span>${c.items.length}/${cap}</span><span>Delivered</span><span>${c.carried}</span></div>
+        <h3>Remove</h3><div class="meta">Anything on it is delivered right away. Refund ${money(Math.floor(c.cost / 2))}.</div><div class="btns">${btn('Remove conveyor', `rmbelt:${c.id}`, true, 'danger')}</div>`;
+    }
     if (sel.kind === 'worker') {
       const wk = w.workers.find((k) => k.id === sel.id);
       if (!wk) return '';
@@ -407,6 +425,10 @@ export class UI {
         <span class="meta" style="grid-column:1/-1">${esc(contents)}${total(x.claimed) ? ` · ${total(x.claimed)} claimed` : ''}</span></div>`;
     }
     s += '</div>';
+    const belts = beltsOf(w, b.id);
+    if (belts.length) {
+      s += `<h3>Conveyors</h3>` + belts.map((c) => { const d = describeBelt(w, c); return `<button class="linkish meta" data-act="selbelt:${c.id}" style="display:block;margin:2px 0">${c.src === b.id ? '→ ' + esc(d.to) : '← ' + esc(d.from)} · ${c.items.length} on belt · ${c.carried} delivered</button>`; }).join('');
+    }
     if (def.recipes.length) {
       s += `<h3>Last ~2 min</h3>${utilBar(utilShare(b.util), MACHINE_UTIL)}${legend(MACHINE_UTIL)}`;
     }
@@ -485,6 +507,9 @@ export class UI {
       case 'fire': run({ t: 'fire', id: b }); break;
       case 'undo': if (run({ t: 'undo', id: b }).ok) g.select(null); break;
       case 'move': g.startMove(b); break;
+      case 'beltmode': g.startBelt(b === 'on'); break;
+      case 'selbelt': g.select({ kind: 'belt', id: b }); break;
+      case 'rmbelt': if (run({ t: 'removeBelt', id: b }).ok) g.select(null); break;
       case 'selb': g.select({ kind: 'building', id: b }); { const bb = g.w.buildings[b]; if (bb) g.centerOn(bb.x + 0.5, bb.y + 0.5); } break;
       case 'dismiss': if (!g.w.coach.dismissed.includes(b)) g.w.coach.dismissed.push(b); break;
       case 'closereport': this.reportUntil = 0; break;

@@ -199,6 +199,12 @@ export const HANDLE_TICKS = sec(0.4);
 export const WORKER_NAMES = ['Ada', 'Bo', 'Cass', 'Dev', 'Eli', 'Fen', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kit', 'Lou', 'Mo', 'Ned', 'Oz', 'Pip'];
 
 // ---------- Land ----------
+// ---------- Conveyors ----------
+export const BELT_TILE_COST = $(8);
+export const BELT_SPEED = 75; // milli-tiles per tick (1.5 tiles/s)
+export const BELT_SPACING = 500; // milli-tiles between items
+export const BELT_FEED_TICKS = sec(1); // one item loaded per second at most
+
 /** A freshly placed, untouched station can be undone for a full refund within this window. */
 export const UNDO_TICKS = sec(10);
 /** Moving a station with a crane: flat fee. Its stock and reservations move with it. */
@@ -215,7 +221,7 @@ export const PICKUP_DELAY = sec(20);
 export const CHUTE_INTERVAL = sec(1);
 
 // ---------- Global upgrades ----------
-export type UpgradeId = 'standing' | 'boots' | 'carts' | 'sorter' | 'chute' | 'pallets' | 'freight' | 'yard';
+export type UpgradeId = 'standing' | 'boots' | 'carts' | 'sorter' | 'chute' | 'pallets' | 'freight' | 'yard' | 'conveyors';
 export interface UpgradeDef {
   id: UpgradeId;
   branch: 'Receiving' | 'Crew' | 'Routing' | 'Sales';
@@ -238,6 +244,7 @@ export const UPGRADES: UpgradeDef[] = [
   { id: 'sorter', branch: 'Routing', name: 'Log sorter', desc: 'Straight logs go to saws, crooked logs to splitters and grinders.', cost: $(30), milestone: { stat: 'sawCycles', target: 4, label: 'saw cuts' }, fixes: ['starved'] },
   { id: 'chute', branch: 'Routing', name: 'Offcut chute', desc: 'A saw drops offcuts straight into an adjacent grinder, press, or scrap bay.', cost: $(35), prereq: 'sorter', milestone: { stat: 'wasteBlockedSec', target: 15, label: 's waste-blocked' }, fixes: ['waste_blocked'] },
   { id: 'freight', branch: 'Sales', name: 'Bigger van', desc: 'Shipping staging 6 → 10 and the van returns every 8s.', cost: $(40), milestone: { stat: 'shippedUnits', target: 30, label: 'units shipped' }, fixes: ['shipping_full'] },
+  { id: 'conveyors', branch: 'Routing', name: 'Conveyors', desc: 'Build belts that carry goods between two stations with no worker: logs to saws, boards to benches, offcuts to grinders, goods to the dock.', cost: $(90), prereq: 'sorter', milestone: { stat: 'hauls', target: 150, label: 'hauls' }, fixes: ['worker_busy', 'starved', 'output_blocked'] },
   { id: 'yard', branch: 'Receiving', name: 'Wider receiving pad', desc: 'Log pile 12 → 18 so two trucks can queue.', cost: $(30), prereq: 'standing', milestone: { stat: 'deliveries', target: 5, label: 'truck deliveries' }, fixes: ['starved'] },
 ];
 

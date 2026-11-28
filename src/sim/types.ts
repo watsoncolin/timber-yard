@@ -86,6 +86,18 @@ export interface Truck {
   pad: string; // receiving building it unloads at
 }
 
+/** A conveyor between two stations. Items on it are owned by the belt and already hold space at the destination. */
+export interface Belt {
+  id: string;
+  src: string; // building id
+  dst: string; // building id
+  tiles: [number, number][]; // path, source end first
+  items: { item: ItemId; dstBuf: string; pos: number }[]; // pos in milli-tiles from the source end, front item first
+  nextFeed: number;
+  carried: number;
+  cost: number;
+}
+
 export interface Van { nextTick: number; leftTick: number; carried: number }
 
 export interface TruckQuote {
@@ -200,6 +212,8 @@ export interface World {
   log: LogEvent[]; // bounded
   coach: { dismissed: string[] }; // onboarding hints the player closed (schema 2)
   shareCounts: Partial<Record<SellableId, { recipe: number; contract: number }>>; // units routed each way since the contract opened (schema 4)
+  belts: Record<string, Belt>; // conveyors (schema 5)
+  beltTile: number[]; // how many belts cross each tile (index y*w+x); belts may share tiles
 }
 
 export type Command =
@@ -213,6 +227,8 @@ export type Command =
   | { t: 'fire'; id: string }
   | { t: 'move'; id: string; x: number; y: number; rot: number }
   | { t: 'undo'; id: string }
+  | { t: 'belt'; src: string; dst: string }
+  | { t: 'removeBelt'; id: string }
   | { t: 'priority'; id: string; on: boolean }
   | { t: 'pause'; id: string; on: boolean }
   | { t: 'feed'; id: string; feed: FeedMode }

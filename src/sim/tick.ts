@@ -1,6 +1,7 @@
 import { TPS, sec } from './content';
 import type { Command, Fx, Result, World } from './types';
 import { stepMachines, stepChutes, finalizeRemovals } from './machines';
+import { stepBelts } from './belts';
 import { dispatchIdle, stepWorkers, updateWaitAges } from './dispatch';
 import { dayBoundary, shippingFull, stepPickup, stepStanding, stepTrucks, stepVan } from './logistics';
 import { evaluateChapter } from './campaign';
@@ -11,13 +12,14 @@ const UTIL_BUCKET = sec(30);
 
 /**
  * One fixed simulation step. Documented order:
- * trucks → machines → chutes → workers → dispatch → van → pickup → standing orders → removals → stats →
+ * trucks → machines → chutes → belts → workers → dispatch → van → pickup → standing orders → removals → stats →
  * clock advance → day boundary (deadlines, payroll, market, offers, chapter).
  */
 export function step(w: World, fx?: Fx[]) {
   stepTrucks(w, fx);
   stepMachines(w, fx);
   stepChutes(w, fx);
+  stepBelts(w, fx);
   stepWorkers(w, fx);
   // workers who were let go leave once their hands are empty
   if (w.workers.some((k) => k.leaving)) w.workers = w.workers.filter((k) => !(k.leaving && !k.job && !k.cargo && k.handle === 0));

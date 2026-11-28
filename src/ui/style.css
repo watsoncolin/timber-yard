@@ -159,3 +159,4 @@ body.inspecting #report { right: 344px; }
 .share-tally { margin: -2px 0 8px 88px; font-size: 11px; }
 .rec { font: 700 11px var(--mono); color: #ff6b5e; letter-spacing: 0.08em; margin-left: -10px; }
 #dialog h3 { font: 700 13px/1.2 var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+#tip span { display: block; }

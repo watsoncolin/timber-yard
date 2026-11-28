@@ -1,5 +1,5 @@
 import {
-  apply, BUILDINGS, CHAPTERS, diagnose, bestMoveRotation, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
+  apply, BUILDINGS, CHAPTERS, diagnose, bestMoveRotation, planBelt, canBuildBelt, describeBelt, isSource, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
   landCost, serialize, step, loadFirst, BOTTLENECK_CHOICES, type BottleneckChoice, bigYard, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
 } from './sim';
 import { Renderer, type ViewState } from './render/renderer';
@@ -31,6 +31,7 @@ const view: ViewState = { hover: null, cursor: null, selected: null, mode: 'sele
 
 const game: Game & { dialogOpen: boolean; lastSave: number } = {
   moveId: null,
+  beltMode: false,
   w: createWorld(1),
   speed: 1,
   paused: true,
@@ -57,6 +58,7 @@ const game: Game & { dialogOpen: boolean; lastSave: number } = {
   togglePause() { game.paused = !game.paused; },
   startBuild(kind: string) {
     game.moveId = null;
+    if (game.beltMode && kind !== '') { game.beltMode = false; view.beltPreview = null; view.beltSrc = null; }
     if (!kind) { game.buildKind = null; view.buildKind = null; view.mode = 'select'; canvas.classList.remove('placing'); showTip(null); return; }
     game.tool = 'build';
     game.buildKind = kind;
@@ -64,6 +66,17 @@ const game: Game & { dialogOpen: boolean; lastSave: number } = {
     view.mode = 'build';
     canvas.classList.add('placing');
     canvas.focus();
+  },
+  startBelt(on: boolean) {
+    game.startBuild('');
+    game.beltMode = on;
+    beltSrc = null;
+    view.beltSrc = null;
+    view.beltPreview = null;
+    view.mode = on ? 'belt' : 'select';
+    canvas.classList.toggle('placing', on);
+    if (on) { game.select(null); canvas.focus(); }
+    showTip(null);
   },
   startMove(id: string) {
     const b = game.w.buildings[id];
@@ -390,12 +403,33 @@ function refreshPlacement() {
     const r = mv ? moveTip(w, mv, t[0], t[1], rot) : BUILDINGS[game.buildKind as BuildingKind] ? placementTip(w, game.buildKind, t[0], t[1], rot) : '';
     view.placeOk = r.includes('class="ok"');
     showTip(r);
+  } else if (view.mode === 'belt' && t) {
+    const b = buildingAt(w, t[0], t[1]);
+    view.beltPreview = null;
+    if (!beltSrc) {
+      const src = b && beltSourceOk(b) ? b : null;
+      showTip(src ? `<b>Take from: ${BUILDINGS[src.kind].name}</b><span class="ok">Click to start a conveyor here</span>`
+        : `<b>Conveyor</b><span>Click the station to take goods from. Esc when done.</span>`);
+    } else if (b && b.id !== beltSrc) {
+      const p = planBelt(w, beltSrc, b.id);
+      const r = canBuildBelt(w, beltSrc, b.id);
+      const from = BUILDINGS[w.buildings[beltSrc].kind].name, to = BUILDINGS[b.kind].name;
+      if ('reason' in p) showTip(`<b>${from} → ${to}</b><span class="bad">${p.reason}</span>`);
+      else {
+        view.beltPreview = { src: beltSrc, dst: b.id, tiles: p.tiles, ok: r.ok };
+        const carries = describeBelt(w, { src: beltSrc, dst: b.id } as never).carries.join(', ');
+        showTip(`<b>${from} → ${to} · ${p.tiles.length} tiles · ${money(p.cost)}</b><span>Carries ${carries}</span>${r.ok ? '<span class="ok">Click to build</span>' : `<span class="bad">${(r as { reason: string }).reason}</span>`}`);
+      }
+    } else showTip(`<b>From: ${BUILDINGS[w.buildings[beltSrc].kind].name}</b><span>Now click the station to deliver to. Esc picks a different source.</span>`);
+    view.beltSrc = beltSrc;
   } else if (view.mode === 'land' && t) {
     const r = canBuyLand(w, t[0], t[1]);
     showTip(r.ok ? `<b>Buy plot · ${money(landCost(w.landBought))}</b><span class="ok">Click or Enter</span>` : `<span class="bad">${r.reason}</span>`);
   } else showTip(null);
 }
 let placementRot = 0;
+let beltSrc: string | null = null;
+const beltSourceOk = (b: { id: string; kind: BuildingKind }) => Object.values(game.w.buildings[b.id].buffers).some((id) => isSource(game.w, game.w.bufferList[id]));
 let lastPlaced: string | null = null;
 // R picks a specific rotation for the hovered tile, even if another side would also work.
 let forced: { tile: string; rot: number } | null = null;
@@ -429,12 +463,31 @@ function actAt(t: [number, number], mx?: number, my?: number) {
     return;
   }
   if (view.mode === 'land') { game.issue({ t: 'buyLand', x: t[0], y: t[1] }); return; }
+  if (view.mode === 'belt') {
+    const b = buildingAt(w, t[0], t[1]);
+    if (!b) return;
+    if (!beltSrc) { if (beltSourceOk(b)) { beltSrc = b.id; refreshPlacement(); } else flash('That station has nothing to send.'); return; }
+    if (b.id === beltSrc) return;
+    if (game.issue({ t: 'belt', src: beltSrc, dst: b.id }).ok) {
+      flash(`Conveyor built. Click another destination from the same ${BUILDINGS[w.buildings[beltSrc].kind].name.toLowerCase()}, or Esc.`);
+      refreshPlacement();
+    }
+    return;
+  }
   if (mx !== undefined && my !== undefined) {
     const wid = renderer.pickWorker(w, mx, my, 0);
     if (wid) { game.select({ kind: 'worker', id: wid }); return; }
   }
   const b = buildingAt(w, t[0], t[1]);
-  game.select(b ? { kind: 'building', id: b.id } : null);
+  if (b) { game.select({ kind: 'building', id: b.id }); return; }
+  // belts on this tile: clicking again cycles through them
+  const here = Object.values(w.belts).filter((c) => c.tiles.some(([x, y]) => x === t[0] && y === t[1]));
+  if (here.length) {
+    const cur = game.selected?.kind === 'belt' ? here.findIndex((c) => c.id === game.selected!.id) : -1;
+    game.select({ kind: 'belt', id: here[(cur + 1) % here.length].id });
+    return;
+  }
+  game.select(null);
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -455,7 +508,10 @@ canvas.addEventListener('pointermove', (e) => {
 });
 canvas.addEventListener('pointerup', (e) => {
   if (drag && !drag.moved && drag.button === 0) actAt(tileAt(e.clientX, e.clientY), e.clientX, e.clientY);
-  if (drag && !drag.moved && drag.button === 2) { game.startBuild(''); if (view.mode === 'land') game.setTool(null); }
+  if (drag && !drag.moved && drag.button === 2) {
+    if (view.mode === 'belt') { if (beltSrc) { beltSrc = null; view.beltSrc = null; view.beltPreview = null; refreshPlacement(); } else game.startBelt(false); }
+    else { game.startBuild(''); if (view.mode === 'land') game.setTool(null); }
+  }
   drag = null;
   canvas.classList.remove('grabbing');
 });
@@ -502,7 +558,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === '3' || k === '4') game.setSpeed(4);
   else if (tools[k.toLowerCase()]) { const t = tools[k.toLowerCase()]; game.setTool(game.tool === t ? null : t); }
   else if (k === 'Escape') {
-    if (view.mode === 'build') game.startBuild('');
+    if (view.mode === 'belt') { if (beltSrc) { beltSrc = null; view.beltSrc = null; view.beltPreview = null; refreshPlacement(); } else game.startBelt(false); }
+    else if (view.mode === 'build') game.startBuild('');
     else if (game.tool) game.setTool(null);
     else if (game.selected) game.select(null);
     else showMenu();
@@ -561,6 +618,7 @@ function frame(now: number) {
   if (now - game.lastSave > 30000 && !game.paused) save();
   view.selected = game.selected;
   view.marker = ui.hintBuilding;
+  view.selectedBelt = game.selected?.kind === 'belt' ? game.selected.id : null;
   document.body.classList.toggle('inspecting', !!game.selected);
   music.tick(!game.paused && !game.dialogOpen);
   const alpha = game.paused ? 0 : acc / STEP_MS;

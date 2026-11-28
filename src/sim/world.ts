@@ -6,7 +6,7 @@ import type { Buffer, Building, Counts, DayStats, LedgerEntry, LogEvent, TruckQu
 import { mixSeed, rand, randInt } from './rng';
 import { addContract, rollMarket } from './market';
 
-export const SCHEMA = 4;
+export const SCHEMA = 5;
 
 export const DIRS: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]];
 
@@ -169,7 +169,7 @@ export function createWorld(seed: number, scenario: Scenario = 'campaign', size:
       received: {}, produced: {}, consumed: {}, sold: {}, disposed: {}, contractsDone: 0, upgradesBought: 0,
       bottlenecksCleared: 0, net: 0, startCash: START_CASH,
     },
-    days: [], ledger: [], log: [], coach: { dismissed: [] }, shareCounts: {},
+    days: [], ledger: [], log: [], coach: { dismissed: [] }, shareCounts: {}, belts: {}, beltTile: new Array(W * H).fill(0),
   };
   // Starting lot: 5 x 4 along the road (road runs along y = -1).
   for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) w.owned[idx(w, x, y)] = 1;

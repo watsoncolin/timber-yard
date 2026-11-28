@@ -1,5 +1,5 @@
 import {
-  seasonOf, day, UNLOAD_TICKS_PER_LOG, BUILDINGS, TPS, VAN_INTERVAL, buf, flowAllowed, isOwned, landCost, money, serviceTile, workerSpeed,
+  seasonOf, day, UNLOAD_TICKS_PER_LOG, BELT_SPACING, BELT_SPEED, BUILDINGS, TPS, VAN_INTERVAL, buf, flowAllowed, isOwned, landCost, money, serviceTile, workerSpeed,
   type Building, type Fx, type ItemId, type World, isSource,
 } from '../sim';
 import { TH, TW, fromIso, iso, poly, prism, shade } from './iso';
@@ -9,13 +9,39 @@ import { drawItem, drawStack } from './items';
 export interface ViewState {
   hover: [number, number] | null;
   cursor: [number, number] | null;
-  selected: { kind: 'building' | 'worker'; id: string } | null;
-  mode: 'select' | 'build' | 'land';
+  selected: { kind: 'building' | 'worker' | 'belt'; id: string } | null;
+  mode: 'select' | 'build' | 'land' | 'belt';
   buildKind: string | null;
   buildRot: number;
   placeOk: boolean;
   reduced: boolean;
   marker?: string | null; // station the coach is pointing at
+  beltSrc?: string | null; // conveyor tool: chosen source station
+  beltPreview?: { src: string; dst: string; tiles: [number, number][]; ok: boolean } | null;
+  selectedBelt?: string | null;
+}
+
+/** Polyline for a belt in grid coords: half a tile out of the source, through each tile centre, half a tile into the destination. */
+export function beltPolyline(w: World, src: string, dst: string, tiles: [number, number][]): [number, number][] {
+  const a = w.buildings[src], b = w.buildings[dst];
+  const c = (x: number, y: number): [number, number] => [x + 0.5, y + 0.5];
+  const pts = tiles.map(([x, y]) => c(x, y));
+  const first = pts[0], last = pts[pts.length - 1];
+  const sa = c(a.x, a.y), sb = c(b.x, b.y);
+  return [[(sa[0] + first[0]) / 2, (sa[1] + first[1]) / 2], ...pts, [(sb[0] + last[0]) / 2, (sb[1] + last[1]) / 2]];
+}
+
+function pointAlong(pts: [number, number][], d: number): { p: [number, number]; dir: [number, number] } {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (d <= len || i === pts.length - 2) {
+      const k = len ? Math.min(1, d / len) : 0;
+      return { p: [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k], dir: [(x1 - x0) / (len || 1), (y1 - y0) / (len || 1)] };
+    }
+    d -= len;
+  }
+  return { p: pts[0], dir: [1, 0] };
 }
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; r: number }
@@ -288,6 +314,22 @@ export class Renderer {
         ctx.beginPath(); ctx.ellipse(cx, cy, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
       }
     }
+    // conveyors: flat, under everything that stands in the yard
+    const beltOffset = (id: string) => ((parseInt(id.slice(1), 10) % 3) - 1) * 2.5;
+    for (const b of Object.values(w.belts)) {
+      if (!w.buildings[b.src] || !w.buildings[b.dst]) continue;
+      this.drawBeltPath(beltPolyline(w, b.src, b.dst, b.tiles), beltOffset(b.id), t, v.reduced, v.selectedBelt === b.id ? '#ffe27a' : null);
+    }
+    if (v.beltPreview) {
+      const pv = v.beltPreview;
+      for (const [x, y] of pv.tiles) poly(ctx, [iso(x, y), iso(x + 1, y), iso(x + 1, y + 1), iso(x, y + 1)], pv.ok ? 'rgba(255,226,122,0.22)' : 'rgba(229,72,77,0.25)');
+      if (pv.tiles.length) this.drawBeltPath(beltPolyline(w, pv.src, pv.dst, pv.tiles), 0, t, true, pv.ok ? '#ffe27a' : '#e5484d', 0.7);
+    }
+    for (const id of [v.beltSrc, v.beltPreview?.dst]) {
+      const b = id ? w.buildings[id] : null;
+      if (b) poly(ctx, [iso(b.x, b.y), iso(b.x + 1, b.y), iso(b.x + 1, b.y + 1), iso(b.x, b.y + 1)], id === v.beltSrc ? 'rgba(143,209,122,0.3)' : 'rgba(255,226,122,0.3)', id === v.beltSrc ? '#8fd17a' : '#ffe27a', 2);
+    }
+
     // hover and cursor
     const outline = (x: number, y: number, color: string, dash: number[] = []) => {
       ctx.setLineDash(dash);
@@ -309,6 +351,23 @@ export class Renderer {
     type D = { d: number; draw: () => void };
     const list: D[] = [];
     for (const b of Object.values(w.buildings)) list.push({ d: b.x + b.y + 0.5, draw: () => drawBuilding(ctx, w, b, a) });
+    for (const b of Object.values(w.belts)) {
+      if (!b.items.length || !w.buildings[b.src] || !w.buildings[b.dst]) continue;
+      const pts = beltPolyline(w, b.src, b.dst, b.tiles);
+      const off = ((parseInt(b.id.slice(1), 10) % 3) - 1) * 2.5;
+      for (let i = 0; i < b.items.length; i++) {
+        const it = b.items[i];
+        const ahead = i === 0 ? b.tiles.length * 1000 : b.items[i - 1].pos - BELT_SPACING;
+        const pos = Math.min(ahead, it.pos + alpha * BELT_SPEED);
+        const { p, dir } = pointAlong(pts, pos / 1000);
+        list.push({ d: p[0] + p[1] - 0.45, draw: () => {
+          const [sx, sy] = iso(p[0], p[1], 6);
+          const [ax, ay] = iso(dir[0], dir[1]);
+          const l = Math.hypot(ax, ay) || 1;
+          drawItem(ctx, it.item, [sx + off, sy + off * 0.5], [ax / l, ay / l], 0.8);
+        } });
+      }
+    }
     for (const wk of w.workers) {
       const [gx, gy] = this.workerGrid(w, wk, alpha);
       list.push({ d: gx + gy - 0.4, draw: () => this.drawWorker(w, wk, gx, gy, a) });
@@ -360,6 +419,25 @@ export class Renderer {
     ctx.globalAlpha = 1;
     this.floaters = this.floaters.filter((f) => f.life > 0);
     void r;
+  }
+
+  private drawBeltPath(pts: [number, number][], off: number, t: number, still: boolean, highlight: string | null, alpha = 1) {
+    const ctx = this.ctx;
+    const sp = pts.map(([x, y]) => { const [sx, sy] = iso(x, y, 3); return [sx + off, sy + off * 0.5] as [number, number]; });
+    const path = () => { ctx.beginPath(); sp.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); };
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    // frame and shadow
+    path(); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 12; ctx.translate(0, 2); ctx.stroke(); ctx.translate(0, -2);
+    path(); ctx.strokeStyle = highlight ?? '#5d636a'; ctx.lineWidth = 10; ctx.stroke();
+    path(); ctx.strokeStyle = '#2c2f33'; ctx.lineWidth = 7; ctx.stroke();
+    // moving slats show direction
+    path(); ctx.strokeStyle = '#4b5056'; ctx.lineWidth = 6; ctx.setLineDash([2, 4]);
+    ctx.lineDashOffset = still ? 0 : -((t * 54) % 6);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawWorker(w: World, wk: World['workers'][number], gx: number, gy: number, a: AnimCtx) {
