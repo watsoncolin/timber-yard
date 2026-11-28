@@ -77,7 +77,9 @@ export class UI {
   private set(el: HTMLElement, html: string) {
     if (this.cache.get(el) === html) return;
     // don't clobber a field the player is typing in
-    if (el.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
+    // Don't replace a form control the player is using: an open <select> would close, a typed value would be lost.
+    const a = document.activeElement;
+    if (el.contains(a) && (a instanceof HTMLInputElement || a instanceof HTMLSelectElement || a instanceof HTMLTextAreaElement)) return;
     this.cache.set(el, html);
     el.innerHTML = html;
   }
