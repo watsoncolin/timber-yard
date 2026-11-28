@@ -98,12 +98,12 @@ export const STATION_UPGRADE_MIN_CYCLES = 3;
 
 export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   receiving: {
-    kind: 'receiving', name: 'Receiving pad', blurb: 'Log trucks unload here.', cost: 0, buildable: false, chapter: 1,
+    kind: 'receiving', name: 'Log pad', blurb: 'Another truck can unload here at the same time. Must face the road.', cost: $(40), buildable: true, chapter: 2,
     buffers: [{ key: 'pile', label: 'Log pile', role: 'receiving', accepts: LOGS, capacity: 12 }],
     recipes: [], stationUpgrades: [],
   },
   shipping: {
-    kind: 'shipping', name: 'Shipping dock', blurb: 'Stage goods. A van collects and sells them.', cost: 0, buildable: false, chapter: 1,
+    kind: 'shipping', name: 'Loading dock', blurb: 'Its own van route, so goods leave more often. Must face the road.', cost: $(50), buildable: true, chapter: 2,
     buffers: [{ key: 'stage', label: 'Outbound staging', role: 'shipping', accepts: SELLABLE, capacity: 6 }],
     recipes: [], stationUpgrades: [],
   },
@@ -179,16 +179,17 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   },
 };
 
-export const BUILD_ORDER: BuildingKind[] = ['splitter', 'sawmill', 'scrapbay', 'grinder', 'press', 'bench', 'shed'];
+export const BUILD_ORDER: BuildingKind[] = ['splitter', 'sawmill', 'scrapbay', 'grinder', 'receiving', 'shipping', 'press', 'bench', 'shed'];
+export const DOCK_KINDS: BuildingKind[] = ['receiving', 'shipping'];
 
 // ---------- Trucks ----------
 export type TruckGrade = 'mixed' | 'premium' | 'salvage';
 export const TRUCKS: Record<TruckGrade, { name: string; price: number; logs: number; eta: number; straightRange: [number, number] }> = {
-  mixed: { name: 'Mixed load', price: $(36), logs: 6, eta: sec(12), straightRange: [2, 4] },
-  premium: { name: 'Premium straight', price: $(58), logs: 6, eta: sec(18), straightRange: [5, 6] },
-  salvage: { name: 'Salvage load', price: 0, logs: 3, eta: sec(20), straightRange: [0, 0] },
+  mixed: { name: 'Mixed load', price: $(36), logs: 6, eta: sec(8), straightRange: [2, 4] },
+  premium: { name: 'Premium straight', price: $(58), logs: 6, eta: sec(12), straightRange: [5, 6] },
+  salvage: { name: 'Salvage load', price: 0, logs: 3, eta: sec(15), straightRange: [0, 0] },
 };
-export const UNLOAD_TICKS_PER_LOG = sec(0.5);
+export const UNLOAD_TICKS_PER_LOG = sec(0.3);
 
 // ---------- Crew ----------
 export const WAGE_PER_DAY = $(6);

@@ -4,7 +4,7 @@ import {
   canStationUpgrade, canUpgrade, chapterDef, chapterUnlocked, day, diagnose, hireCost, landCost, milestoneProgress,
   money, nextPayroll, quoteFor, seasonOf, spotPrice, ticksToDayEnd, topStall, total, unlockedProducts, utilShare,
   DAY_TICKS, CHAPTERS, canPlace, get, type Building, type Command, type ItemId, type Result, type SellableId,
-  type StationUpgradeId, type UpgradeId, type World, type FeedMode, pile, logsOnHand, dayTick,
+  type StationUpgradeId, type UpgradeId, type World, type FeedMode, pads, logsOnHand, dayTick, isFixedDock, DOCK_KINDS,
 } from '../sim';
 import { KIND_COLORS } from '../render/buildings';
 import { activeHint } from './coach';
@@ -192,8 +192,13 @@ export class UI {
   }
 
   private logs(w: World) {
-    const p = pile(w);
-    let s = `<div class="kv"><span>Log pile</span><span>${total(p.stock)}/${p.capacity}</span><span>Straight · crooked</span><span>${get(p.stock, 'straight_log')} · ${get(p.stock, 'crooked_log')}</span><span>Reserved for trucks</span><span>${p.inbound}</span></div>`;
+    const ps = pads(w);
+    const sum = (f: (p: (typeof ps)[number]) => number) => ps.reduce((a, p) => a + f(p), 0);
+    let s = `<div class="kv"><span>Log pads</span><span>${ps.length}</span>
+      <span>Logs on pads</span><span>${sum((p) => total(p.stock))}/${sum((p) => p.capacity)}</span>
+      <span>Straight · crooked</span><span>${sum((p) => get(p.stock, 'straight_log'))} · ${sum((p) => get(p.stock, 'crooked_log'))}</span>
+      <span>Reserved for trucks</span><span>${sum((p) => p.inbound)}</span></div>
+      <div class="meta" style="margin-top:4px">Each pad unloads one truck at a time. ${ps.length < 2 ? 'Build another log pad on the road frontage to unload two at once.' : 'Trucks go to the pad with the most room.'}</div>`;
     s += '<h3>Order a truck</h3>';
     for (const g of ['mixed', 'premium'] as const) {
       const q = quoteFor(w, g);
@@ -383,12 +388,21 @@ export class UI {
     if (def.recipes.length) {
       s += `<h3>Last ~2 min</h3>${utilBar(utilShare(b.util), MACHINE_UTIL)}${legend(MACHINE_UTIL)}`;
     }
-    if (def.buildable) {
+    if (b.kind === 'receiving') {
+      s += `<div class="btns">${btn('Order logs…', 'tool:logs')}</div>`;
+    } else if (b.kind === 'shipping') {
+      s += '<h3>Prices now</h3><div class="kv">';
+      for (const p of unlockedProducts(w.chapter)) { const sp = spotPrice(w, p); s += `<span>${cap(ITEMS[p].plural)}</span><span>${money(sp.price)}${sp.wholesale ? ' (wholesale)' : ''}</span>`; }
+      s += `</div><div class="btns">${btn('Market…', 'tool:market', true, 'ghost')}</div>`;
+    }
+    if (def.buildable && !isFixedDock(b)) {
       s += '<h3>Controls</h3><div class="btns">';
       s += `<button class="btn ${b.priority ? 'on' : 'ghost'}" data-act="prio:${b.id}" title="Workers serve this station first">★ Priority</button>`;
       if (def.recipes.length) s += `<button class="btn ${b.paused ? 'on' : 'ghost'}" data-act="pause:${b.id}" title="P">❚❚ ${b.paused ? 'Paused' : 'Pause'}</button>`;
-      const rr = canRotate(w, b.id);
-      s += `<button class="btn ghost" data-act="rot:${b.id}" ${rr.ok ? '' : `disabled title="${esc((rr as { reason: string }).reason)}"`}>⟳ Rotate</button>`;
+      if (!DOCK_KINDS.includes(b.kind)) {
+        const rr = canRotate(w, b.id);
+        s += `<button class="btn ghost" data-act="rot:${b.id}" ${rr.ok ? '' : `disabled title="${esc((rr as { reason: string }).reason)}"`}>⟳ Rotate</button>`;
+      }
       s += '</div>';
       if (def.feedModes) {
         const labels: Record<FeedMode, string> = { offcuts: 'Offcuts only', both: 'Offcuts, then crooked logs', logs: 'Crooked logs only' };
@@ -411,12 +425,6 @@ export class UI {
         s += `<div class="callout">Workers will move ${held} unit${held === 1 ? '' : 's'} out first and finish any running job. Inbound deliveries complete, then it's removed for a ${money(Math.floor(b.cost / 2))} refund.
           <div class="btns">${btn('Confirm removal', `remove:${b.id}`, canRemove(w, b.id), 'danger')} ${btn('Cancel', 'unconfirm', true, 'ghost')}</div></div>`;
       } else s += `<div class="btns">${btn(`Remove for ${money(Math.floor(b.cost / 2))}…`, `confirm:${b.id}`, true, 'ghost')}</div>`;
-    } else if (b.kind === 'receiving') {
-      s += `<div class="btns">${btn('Order logs…', 'tool:logs')}</div>`;
-    } else if (b.kind === 'shipping') {
-      s += '<h3>Prices now</h3><div class="kv">';
-      for (const p of unlockedProducts(w.chapter)) { const sp = spotPrice(w, p); s += `<span>${cap(ITEMS[p].plural)}</span><span>${money(sp.price)}${sp.wholesale ? ' (wholesale)' : ''}</span>`; }
-      s += `</div><div class="btns">${btn('Market…', 'tool:market', true, 'ghost')}</div>`;
     }
     return s;
   }

@@ -1,15 +1,15 @@
 import {
   BUILDINGS, ITEMS, MAX_ACTIVE_CONTRACTS, PICKUP_COST, PICKUP_DELAY, STATION_UPGRADES, STATION_UPGRADE_MIN_CYCLES,
-  TRUCKS, UPGRADES, WAGE_PER_DAY, hireCost, landCost, type BuildingKind, type TruckGrade, type UpgradeId,
+  TRUCKS, UPGRADES, WAGE_PER_DAY, DOCK_KINDS, hireCost, landCost, type BuildingKind, type TruckGrade, type UpgradeId,
 } from './content';
 import type { Command, Result, World } from './types';
 import {
   addBuilding, addWorker, available, buf, buildingAt, day, DIRS, findKind, idx, inMap, isOwned, isWalkable,
-  ledger, log, makeQuote, newId, quoteFor, serviceTile, space, total, get,
+  ledger, log, makeQuote, newId, quoteFor, serviceTile, total, get, isFixedDock,
 } from './world';
 import { distanceField } from './path';
 import { buyerName } from './market';
-import { money, pile } from './logistics';
+import { money, pickPad, maxPadSpace, pads } from './logistics';
 import { milestoneProgress } from './campaign';
 
 const ok: Result = { ok: true };
@@ -59,6 +59,10 @@ export function canPlace(w: World, kind: BuildingKind, x: number, y: number, rot
   if (!inMap(w, x, y)) return no('Outside the yard');
   if (!isOwned(w, x, y)) return no(`You don't own this plot. Buy it for ${money(landCost(w.landBought))}`);
   if (buildingAt(w, x, y)) return no('Tile is occupied');
+  if (DOCK_KINDS.includes(kind)) {
+    if (y !== 0) return no('Docks need road frontage: place on the front row, next to the road');
+    if (rot !== 0) return no('Docks face the road, with the service side toward the yard');
+  }
   const [sx, sy] = serviceTile({ x, y, rot });
   if (!isWalkable(w, sx, sy)) return no('Needs a clear, owned service tile in front. Press R to rotate.');
   const c = connectivityOk(w, x, y, [sx, sy]);
@@ -94,7 +98,7 @@ export function canOrder(w: World, grade: TruckGrade): Result {
     const a = canAfford(w, q.price);
     if (!a.ok) return a;
   }
-  if (space(pile(w)) < n) return no(`Receiving pile needs ${n} free spaces (has ${Math.max(0, space(pile(w)))})`);
+  if (!pickPad(w, n)) return no(`No log pad has ${n} free spaces (best has ${maxPadSpace(w)}). Use logs or build another log pad.`);
   return ok;
 }
 
@@ -110,10 +114,11 @@ export function orderTruck(w: World, grade: TruckGrade, auto = false): Result {
   if (!r.ok) return r;
   const q = quoteFor(w, grade);
   const n = q.straight + q.crooked;
-  pile(w).inbound += n;
+  const pad = pickPad(w, n)!;
+  pad.inbound += n;
   w.trucks.push({
     id: newId(w, 't'), grade, logs: { straight_log: q.straight, crooked_log: q.crooked },
-    arriveTick: w.tick + q.eta, state: 'enroute', timer: 0, reserved: n,
+    arriveTick: w.tick + q.eta, state: 'enroute', timer: 0, reserved: n, pad: pad.building,
   });
   if (q.price > 0) ledger(w, -q.price, 'truck', `${TRUCKS[grade].name}${auto ? ' (standing order)' : ''}`);
   if (grade === 'salvage') w.salvageDay = day(w);
@@ -158,7 +163,7 @@ export function canPickup(w: World): Result {
 export function canRemove(w: World, id: string): Result {
   const b = w.buildings[id];
   if (!b) return no('No such building');
-  if (!BUILDINGS[b.kind].buildable) return no('Docks are fixed');
+  if (isFixedDock(b)) return no('The starting pad and dock are part of the lot');
   if (b.removing) return no('Already being cleared');
   return ok;
 }
@@ -166,6 +171,7 @@ export function canRemove(w: World, id: string): Result {
 export function canRotate(w: World, id: string): Result {
   const b = w.buildings[id];
   if (!b || !BUILDINGS[b.kind].buildable) return no('Cannot rotate');
+  if (DOCK_KINDS.includes(b.kind)) return no('Docks always face the road');
   const busy = Object.values(b.buffers).some((bid) => {
     const x = w.bufferList[bid];
     return x.inbound > 0 || total(x.claimed) > 0;
@@ -281,7 +287,7 @@ export function apply(w: World, c: Command): Result {
       w.upgrades.push(c.id);
       w.stats.upgradesBought++;
       if (c.id === 'freight') for (const s of findKind(w, 'shipping')) buf(w, s, 'stage')!.capacity = 10;
-      if (c.id === 'yard') pile(w).capacity = 18;
+      if (c.id === 'yard') for (const p of pads(w)) p.capacity = Math.max(p.capacity, 18);
       if (c.id === 'standing') w.standing.enabled = true;
       log(w, 'build', `Installed ${u.name}.`);
       return ok;

@@ -66,7 +66,8 @@ export function flowAllowed(w: World, src: Buffer, dst: Buffer, item: ItemId): b
   const dDef = BUILDINGS[db.kind].buffers.find((d) => d.key === dst.key)!;
   if (!dDef.accepts.includes(item)) return false;
 
-  const srcRole = src.role === 'input' ? (sb.removing ? 'evac' : null) : src.role;
+  // Anything on a station being removed is evacuated: logs can go to another pad, goods to storage.
+  const srcRole = sb.removing && src.role !== 'shipping' ? 'evac' : src.role === 'input' ? null : src.role;
   if (!srcRole || srcRole === 'shipping') return false;
 
   switch (dst.role) {

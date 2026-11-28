@@ -4,7 +4,7 @@ import { available, buf, get, space, total, findKind } from './world';
 import { contractNeed, flowAllowed, shipAllowed, cap } from './rules';
 import { isSource } from './dispatch';
 import { buyerName } from './market';
-import { stage, vanInterval } from './logistics';
+import { shippingFull, vanInterval } from './logistics';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info';
 export interface Diagnosis { tone: Tone; title: string; hint: string }
@@ -12,8 +12,10 @@ export interface Diagnosis { tone: Tone; title: string; hint: string }
 const plural = (i: ItemId, n: number) => (n === 1 ? ITEMS[i].name : ITEMS[i].plural);
 const secs = (t: number) => `${Math.max(0, Math.ceil(t / TPS))}s`;
 
-export function vanEta(w: World) {
-  return w.van.nextTick - w.tick;
+/** Ticks until the van for this dock, or the soonest van across docks. */
+export function vanEta(w: World, dockId?: string) {
+  const ids = dockId ? [dockId] : Object.keys(w.vans);
+  return Math.min(...ids.map((id) => (w.vans[id]?.nextTick ?? Infinity) - w.tick));
 }
 
 /** Explain a station's state with a cause and an actionable hint. */
@@ -23,7 +25,7 @@ export function diagnose(w: World, b: Building): Diagnosis {
   if (b.kind === 'receiving') {
     const p = buf(w, b, 'pile')!;
     const n = total(p.stock);
-    const t = w.trucks.find((k) => k.state !== 'leaving');
+    const t = w.trucks.find((k) => k.state !== 'leaving' && k.pad === b.id);
     if (t) return { tone: 'info', title: t.state === 'unloading' ? 'Truck unloading' : `Truck arriving in ${secs(t.arriveTick - w.tick)}`, hint: `${n}/${p.capacity} logs on the pile, ${p.inbound} space reserved for deliveries.` };
     if (n === 0) return { tone: 'warn', title: 'No logs', hint: 'Order a truck. Mixed loads are cheaper; premium loads are mostly straight logs for sawing.' };
     return { tone: 'ok', title: `${n} logs waiting`, hint: `${get(p.stock, 'straight_log')} straight, ${get(p.stock, 'crooked_log')} crooked.` };
@@ -32,8 +34,8 @@ export function diagnose(w: World, b: Building): Diagnosis {
     const st = buf(w, b, 'stage')!;
     const n = total(st.stock);
     const held = (Object.keys(st.stock) as ItemId[]).filter((i) => ITEMS[i].sellable && w.policies[i as 'board'].mode === 'floor');
-    if (space(st) <= 0) return { tone: 'warn', title: `Shipping full ${n}/${st.capacity}`, hint: `Next pickup in ${secs(vanEta(w))}. A bigger van or covered storage keeps machines running.` };
-    return { tone: 'ok', title: `${n}/${st.capacity} staged`, hint: `Van every ${secs(vanInterval(w))}. Next pickup in ${secs(vanEta(w))}.${held.length ? ' Floor-priced goods wait if the price is low.' : ''}` };
+    if (space(st) <= 0) return { tone: 'warn', title: `Dock full ${n}/${st.capacity}`, hint: `Next pickup in ${secs(vanEta(w, b.id))}. Another loading dock, a bigger van, or covered storage keeps machines running.` };
+    return { tone: 'ok', title: `${n}/${st.capacity} staged`, hint: `Van every ${secs(vanInterval(w))}. Next pickup in ${secs(vanEta(w, b.id))}.${held.length ? ' Floor-priced goods wait if the price is low.' : ''}` };
   }
   if (def.recipes.length === 0) {
     const s = buf(w, b, 'store')!;
@@ -66,11 +68,10 @@ function outputBlocked(w: World, b: Building): Diagnosis {
   const item = BUILDINGS[b.kind].buffers.find((d) => d.key === 'out')!.accepts[0];
   const title = `${BUILDINGS[b.kind].buffers.find((d) => d.key === 'out')!.label} ${total(ob.stock)}/${ob.capacity}`;
   const sv = shipAllowed(w, item);
-  const st = stage(w);
   if (!sv.ok) {
     const d = destinationsFor(w, ob, item);
     if (d.withSpace === 0) return { tone: 'bad', title, hint: `${sv.reason}. Change the ${ITEMS[item].plural} policy, or add a recipe or storage.` };
-  } else if (space(st) <= 0) {
+  } else if (shippingFull(w)) {
     return { tone: 'bad', title, hint: `Shipping full. Next pickup in ${secs(vanEta(w))}.` };
   }
   return { tone: 'warn', title, hint: 'Waiting for a worker. Prioritize this station, hire, or buy carts.' };

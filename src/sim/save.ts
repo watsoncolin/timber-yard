@@ -13,6 +13,13 @@ export function serialize(w: World): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const migrations: Record<number, (w: any) => any> = {
   1: (w) => ({ ...w, coach: { dismissed: [] } }),
+  // 2 -> 3: one van route per dock; trucks name the pad they unload at
+  2: (w) => {
+    const ship = Object.values(w.buildings as Record<string, { id: string; kind: string }>).find((b) => b.kind === 'shipping')!;
+    const recv = Object.values(w.buildings as Record<string, { id: string; kind: string }>).find((b) => b.kind === 'receiving')!;
+    const { van, ...rest } = w;
+    return { ...rest, vans: { [ship.id]: van }, trucks: w.trucks.map((t: object) => ({ ...t, pad: recv.id })) };
+  },
 };
 
 export function deserialize(text: string): World {

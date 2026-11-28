@@ -42,6 +42,11 @@ export const HINTS: Hint[] = [
     id: 'policy', urgent: true, text: 'The furniture bench needs boards, but boards are set to “Sell on arrival”. In Market, set Boards to “Hold for recipes” or a floor price.', tool: 'market',
     when: (w) => has(w, 'bench') && w.policies.board.mode === 'sell', done: (w) => w.policies.board.mode !== 'sell',
   },
+  {
+    id: 'docks', text: 'Your loading dock was full for a while yesterday. A second loading dock on the road frontage gets its own van.', tool: 'build',
+    when: (w) => w.chapter >= 2 && (w.days[w.days.length - 2]?.stalls.shipping_full ?? 0) > 20 * 20 && findKind(w, 'shipping').length < 2,
+    done: (w) => findKind(w, 'shipping').length >= 2,
+  },
   // Chapter 1
   { id: 'c1-splitter', text: 'Open Build and place a log splitter. A worker serves it from the dotted tile in front.', tool: 'build', when: (w) => w.chapter === 1, done: (w) => has(w, 'splitter') },
   { id: 'c1-truck', text: 'Open Logs and order a mixed load. It arrives on the road in a few seconds.', tool: 'logs', when: (w) => w.chapter === 1 && has(w, 'splitter'), done: (w) => w.stats.deliveries > 0 || w.trucks.length > 0 },

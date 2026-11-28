@@ -2,10 +2,10 @@ import { TPS, sec } from './content';
 import type { Command, Fx, Result, World } from './types';
 import { stepMachines, stepChutes, finalizeRemovals } from './machines';
 import { dispatchIdle, stepWorkers, updateWaitAges } from './dispatch';
-import { dayBoundary, stage, stepPickup, stepStanding, stepTrucks, stepVan } from './logistics';
+import { dayBoundary, shippingFull, stepPickup, stepStanding, stepTrucks, stepVan } from './logistics';
 import { evaluateChapter } from './campaign';
 import { apply } from './commands';
-import { space, today } from './world';
+import { today } from './world';
 
 const UTIL_BUCKET = sec(30);
 
@@ -38,7 +38,7 @@ function recordStalls(w: World) {
   for (const b of Object.values(w.buildings)) {
     if (b.status === 'starved' || b.status === 'output_blocked' || b.status === 'waste_blocked') inc(b.status);
   }
-  if (space(stage(w)) <= 0) inc('shipping_full');
+  if (shippingFull(w)) inc('shipping_full');
   const idle = w.workers.some((k) => !k.job && !k.cargo);
   if (!idle) {
     for (const b of Object.values(w.bufferList)) {

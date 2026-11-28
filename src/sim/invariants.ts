@@ -21,8 +21,10 @@ export function checkInvariants(w: World): string[] {
     if (b.cycle) for (const o of b.cycle.outputs) inbound.set(o.buffer, (inbound.get(o.buffer) ?? 0) + o.qty);
   }
   for (const t of w.trucks) {
-    const pile = Object.values(w.bufferList).find((b) => b.role === 'receiving')!;
-    inbound.set(pile.id, (inbound.get(pile.id) ?? 0) + t.reserved);
+    const pad = w.buildings[t.pad];
+    if (!pad) { errs.push(`${t.id} targets a missing pad`); continue; }
+    const pile = pad.buffers.pile;
+    inbound.set(pile, (inbound.get(pile) ?? 0) + t.reserved);
   }
   for (const b of Object.values(w.bufferList)) {
     for (const k in b.stock) if ((b.stock[k as ItemId] ?? 0) < 0) errs.push(`${b.id} negative ${k}`);

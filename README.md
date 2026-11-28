@@ -43,6 +43,7 @@ open http://localhost:5173/?bench          # same yard in the browser; ty.fps() 
 - **Policies.** Each product is *Sell on arrival*, *Hold for recipes*, or *Sell at or above a floor*. An active contract overrides policy and keeps that product away from recipes.
 - **Removal.** A removed station is evacuated first: workers move its stock out (logs go back to the pile), running jobs finish, and the station is then removed for a 50% refund. Placement that would cut off any station's service tile is refused.
 - **Day boundary order.** Contract deadlines are checked first (a van that dispatched earlier in the same tick counts), then payroll, market roll, new offers, and the chapter check.
+- **Docks.** Extra log pads and loading docks can be built from chapter 2. Both need road frontage (the front row, facing the yard), so it pays to buy land along the road. Each pad unloads its own truck at the same time as the others, and new orders go to the pad with the most room. Each loading dock has its own van, offset half a route from the others. The starting pad and dock can't be removed. A built one is emptied before removal (logs go to another pad), and waits for any truck still headed to it.
 - **Recovery.** Payroll can push cash negative, which freezes purchases. A free salvage load is available once a day when the yard has no logs and can't afford a truck.
 
 ## Milestone status vs. handoff §9
@@ -83,4 +84,5 @@ Firewood wholesale was lowered from $4 to $3, because at $4 a mixed truck sold e
 - Days are 90 seconds long. Seasons are 7 days, and a year is 28 days, which is the end of the chapter 4 campaign.
 - The forecast shows expected prices. Actual prices vary by ±5%, and market events are visible in the forecast.
 - Missed contracts pay 50% for the units delivered, and the buyer's trust drops by 1. Trust 2 or higher makes a repeat buyer, who sends larger, better-priced offers.
+- Trucks take 8s (mixed) or 12s (premium) to arrive and unload at 0.3s per log.
 - Station upgrades unlock after 3 cycles: drive (−25% cycle time), hopper (+3), rack (+3), waste bin (+4).

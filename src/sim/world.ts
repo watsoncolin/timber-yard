@@ -1,12 +1,12 @@
 import {
-  BUILDINGS, DAY_TICKS, START_CASH, MAP_W, MAP_H, SELLABLE, WORKER_NAMES, TRUCKS, sec, TPS,
+  BUILDINGS, DAY_TICKS, START_CASH, VAN_INTERVAL, MAP_W, MAP_H, SELLABLE, WORKER_NAMES, TRUCKS, sec, TPS,
   type BuildingKind, type ItemId, type SellableId, type TruckGrade,
 } from './content';
 import type { Buffer, Building, Counts, DayStats, LedgerEntry, LogEvent, TruckQuote, UtilWindow, Worker, World } from './types';
 import { mixSeed, rand, randInt } from './rng';
 import { addContract, rollMarket } from './market';
 
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 
 export const DIRS: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]];
 
@@ -81,8 +81,19 @@ export function addBuilding(w: World, kind: BuildingKind, x: number, y: number, 
   w.buildings[id] = b;
   w.tileBuilding[idx(w, x, y)] = id;
   w.mapVersion++;
+  // docks built later inherit installed upgrades; each loading dock gets its own van, offset by half a route
+  if (kind === 'receiving' && w.upgrades.includes('yard')) w.bufferList[b.buffers.pile].capacity = 18;
+  if (kind === 'shipping') {
+    if (w.upgrades.includes('freight')) w.bufferList[b.buffers.stage].capacity = 10;
+    w.vans[id] = { nextTick: w.tick + Math.round(vanIntervalOf(w) / 2), leftTick: -9999, carried: 0 };
+  }
   return b;
 }
+
+export const vanIntervalOf = (w: World) => (w.upgrades.includes('freight') ? sec(8) : VAN_INTERVAL);
+
+/** The starting pad and dock are part of the lot and can't be moved or removed. */
+export const isFixedDock = (b: Building) => (b.kind === 'receiving' || b.kind === 'shipping') && b.cost === 0;
 
 export function addWorker(w: World): Worker {
   const recv = findKind(w, 'receiving')[0];
@@ -148,7 +159,7 @@ export function createWorld(seed: number, scenario: Scenario = 'campaign', size:
     w: W, h: H, owned: new Array(W * H).fill(0), tileBuilding: new Array(W * H).fill(null),
     mapVersion: 0, landBought: 0, buildings: {}, bufferList: {}, workers: [], trucks: [],
     quotes: {} as World['quotes'], salvageDay: 0,
-    van: { nextTick: sec(12), leftTick: -9999, carried: 0 }, pickup: null,
+    vans: {}, pickup: null,
     standing: { enabled: false, grade: 'mixed', threshold: 2 },
     policies: Object.fromEntries(SELLABLE.map((s) => [s, { mode: 'sell', floor: 0 }])) as World['policies'],
     market: { day: 0, today: {} as World['market']['today'], soldToday: {} as Record<SellableId, number>, forecast: [] },
@@ -164,6 +175,7 @@ export function createWorld(seed: number, scenario: Scenario = 'campaign', size:
   for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) w.owned[idx(w, x, y)] = 1;
   addBuilding(w, 'receiving', 0, 0, 0, 0);
   addBuilding(w, 'shipping', 4, 0, 0, 0);
+  w.vans[findKind(w, 'shipping')[0].id].nextTick = sec(12);
   w.quotes.mixed = makeQuote(w, 'mixed');
   w.quotes.premium = makeQuote(w, 'premium');
   addWorker(w);

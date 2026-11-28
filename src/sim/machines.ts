@@ -132,8 +132,10 @@ export function finalizeRemovals(w: World) {
     if (!b.removing || b.cycle) continue;
     const bufs = Object.values(b.buffers).map((id) => w.bufferList[id]);
     if (bufs.some((x) => total(x.stock) > 0 || x.inbound > 0 || total(x.claimed) > 0)) continue;
+    if (w.trucks.some((t) => t.pad === b.id)) continue; // a truck is still headed here
     for (const x of bufs) delete w.bufferList[x.id];
     delete w.buildings[b.id];
+    delete w.vans[b.id];
     w.tileBuilding[b.y * w.w + b.x] = null;
     w.mapVersion++;
     const refund = Math.floor(b.cost / 2);

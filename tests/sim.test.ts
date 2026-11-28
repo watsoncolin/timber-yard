@@ -147,7 +147,7 @@ describe('deadline and wages', () => {
     const st = buf(w, findKind(w, 'shipping')[0], 'stage')!;
     w.contracts.push({ id: 'cy', buyer: 'hillside', item: 'board', qty: 2, price: 1600, deadlineDay: 1, offerExpiresDay: 1, state: 'active', delivered: 0 });
     // force the van to dispatch on the last tick of day 1
-    w.van.nextTick = DAY_TICKS - 1;
+    w.vans[findKind(w, 'shipping')[0].id].nextTick = DAY_TICKS - 1;
     run(w, DAY_TICKS - 2);
     st.stock = { board: 2 };
     w.stats.produced = { board: 2 };

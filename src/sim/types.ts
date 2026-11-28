@@ -81,7 +81,10 @@ export interface Truck {
   state: 'enroute' | 'unloading' | 'leaving';
   timer: number;
   reserved: number; // pile space still reserved for this truck
+  pad: string; // receiving building it unloads at
 }
+
+export interface Van { nextTick: number; leftTick: number; carried: number }
 
 export interface TruckQuote {
   grade: TruckGrade;
@@ -162,7 +165,7 @@ export interface World {
   trucks: Truck[];
   quotes: Record<'mixed' | 'premium', TruckQuote>;
   salvageDay: number; // last day a salvage load was used
-  van: { nextTick: number; leftTick: number; carried: number };
+  vans: Record<string, Van>; // one van route per shipping dock (schema 3)
   pickup: { arriveTick: number } | null;
   standing: { enabled: boolean; grade: 'mixed' | 'premium'; threshold: number };
   policies: Record<SellableId, Policy>;

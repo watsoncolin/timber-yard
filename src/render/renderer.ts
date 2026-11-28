@@ -409,20 +409,22 @@ export class Renderer {
 
   private drawVehicles(w: World, a: AnimCtx) {
     const recv = Object.values(w.buildings).find((b) => b.kind === 'receiving')!;
-    const ship = Object.values(w.buildings).find((b) => b.kind === 'shipping')!;
     const driveIn = 2.5 * TPS;
-    // log trucks queue on the near lane (y = -1)
-    let queue = 0;
+    // log trucks use the near lane (y = -1); each queues behind its own pad
+    const queue = new Map<string, number>();
     for (const t of w.trucks) {
+      const pad = w.buildings[t.pad];
+      if (!pad) continue;
       let gx: number | null = null;
-      if (t.state === 'unloading') gx = recv.x;
+      if (t.state === 'unloading') gx = pad.x;
       else if (t.state === 'enroute') {
         const left = t.arriveTick - w.tick;
         if (left > driveIn) continue;
-        gx = recv.x - Math.max(0, left / driveIn) * 8 - queue * 2.2;
-        if (left <= 0) gx = recv.x - 2.2 * (++queue);
+        const q = queue.get(pad.id) ?? 0;
+        gx = pad.x - Math.max(0, left / driveIn) * 8 - q * 2.2;
+        if (left <= 0) { queue.set(pad.id, q + 1); gx = pad.x - 2.2 * (q + 1); }
       } else if (t.state === 'leaving') {
-        gx = recv.x + (1 - t.timer / (2.5 * TPS)) * 10;
+        gx = pad.x + (1 - t.timer / (2.5 * TPS)) * 10;
       }
       if (gx === null) continue;
       const load = t.logs.straight_log + t.logs.crooked_log;
@@ -430,21 +432,25 @@ export class Renderer {
       if (t.state === 'unloading' && load > 0) {
         // a log rolls off the bed onto the pile
         const k = Math.max(0, Math.min(1, 1 - (t.timer - a.alpha) / UNLOAD_TICKS_PER_LOG));
-        const fromX = gx + 0.3, fromY = -0.5, toX = recv.x + 0.5, toY = recv.y + 0.5;
+        const fromX = gx + 0.3, fromY = -0.5, toX = pad.x + 0.5, toY = pad.y + 0.5;
         const px = fromX + (toX - fromX) * k, py = fromY + (toY - fromY) * k;
         const z = 12 * (1 - k) + Math.sin(k * Math.PI) * 8;
         drawItem(this.ctx, t.logs.straight_log >= t.logs.crooked_log ? 'straight_log' : 'crooked_log', iso(px, py, z), [0.89, 0.45], 1);
       }
     }
-    // van on the far lane (y = -2), visits the dock on a fixed schedule
+    // vans use the far lane (y = -2); each dock has its own route on a fixed schedule
     const interval = w.upgrades.includes('freight') ? 8 * TPS : VAN_INTERVAL;
-    const eta = w.van.nextTick - w.tick;
-    const since = interval - eta;
     const vis = 1.8 * TPS;
-    let vx: number | null = null;
-    if (eta < vis) vx = ship.x + (eta / vis) * 9;
-    else if (since < vis) vx = ship.x - (since / vis) * 12;
-    if (vx !== null) this.drawVan(vx, -2, since < vis && w.tick - w.van.leftTick < vis ? w.van.carried : 0);
+    for (const ship of Object.values(w.buildings)) {
+      const van = ship.kind === 'shipping' ? w.vans[ship.id] : null;
+      if (!van) continue;
+      const eta = van.nextTick - w.tick;
+      const since = interval - eta;
+      let vx: number | null = null;
+      if (eta < vis) vx = ship.x + (eta / vis) * 9;
+      else if (since < vis) vx = ship.x - (since / vis) * 12;
+      if (vx !== null) this.drawVan(vx, -2, since < vis && w.tick - van.leftTick < vis ? van.carried : 0);
+    }
     if (w.pickup) {
       const left = w.pickup.arriveTick - w.tick;
       if (left < driveIn) this.drawTruck(recv.x + 2 + Math.max(0, left / driveIn) * 8, -1, '#6f7a5a', 0, 0, a);

@@ -1,25 +1,39 @@
-import { CONTRACT_PARTIAL_RATE, DAY_TICKS, ITEMS, SELLABLE, TRUCKS, UNLOAD_TICKS_PER_LOG, VAN_INTERVAL, WAGE_PER_DAY, sec } from './content';
-import type { Contract, Fx, World } from './types';
-import { add, available, buf, day, findKind, get, ledger, log, makeQuote, serviceTile, space, today } from './world';
+import { CONTRACT_PARTIAL_RATE, DAY_TICKS, ITEMS, SELLABLE, TRUCKS, UNLOAD_TICKS_PER_LOG, WAGE_PER_DAY, sec } from './content';
+import type { Buffer, Building, Contract, Fx, Van, World } from './types';
+import { add, available, buf, day, findKind, get, ledger, log, makeQuote, serviceTile, space, today, vanIntervalOf } from './world';
 import { buyerName, offerContracts, rollMarket, spotPrice } from './market';
 import { evaluateChapter } from './campaign';
 import { orderTruck } from './commands';
 
 export const money = (c: number) => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toFixed(Math.abs(c) % 100 === 0 ? 0 : 2);
 
-export function pile(w: World) {
-  return buf(w, findKind(w, 'receiving')[0], 'pile')!;
+/** Log pile buffers on every pad. */
+export function pads(w: World) {
+  return findKind(w, 'receiving').map((b) => buf(w, b, 'pile')!);
 }
-export function stage(w: World) {
-  return buf(w, findKind(w, 'shipping')[0], 'stage')!;
+/** Outbound staging buffers on every loading dock. */
+export function stages(w: World) {
+  return findKind(w, 'shipping').map((b) => buf(w, b, 'stage')!);
 }
+/** The pad a new truck of n logs should go to: most free space, not being removed. Null if none fits. */
+export function pickPad(w: World, n: number) {
+  let best: Buffer | null = null;
+  for (const p of pads(w)) {
+    if (w.buildings[p.building].removing || space(p) < n) continue;
+    if (!best || space(p) > space(best)) best = p;
+  }
+  return best;
+}
+export const maxPadSpace = (w: World) => Math.max(0, ...pads(w).filter((p) => !w.buildings[p.building].removing).map(space));
+/** True when every loading dock is full. */
+export const shippingFull = (w: World) => stages(w).every((s) => space(s) <= 0);
 
 export function stepTrucks(w: World, fx?: Fx[]) {
-  const p = pile(w);
-  const unloading = w.trucks.find((t) => t.state === 'unloading');
   for (const t of w.trucks) {
+    const p = buf(w, w.buildings[t.pad], 'pile')!;
     if (t.state === 'enroute') {
-      if (w.tick >= t.arriveTick && !unloading && !w.trucks.some((o) => o !== t && o.state === 'unloading')) {
+      // one truck unloads per pad at a time; pads work in parallel
+      if (w.tick >= t.arriveTick && !w.trucks.some((o) => o !== t && o.pad === t.pad && o.state === 'unloading')) {
         t.state = 'unloading';
         t.timer = UNLOAD_TICKS_PER_LOG * 2;
         w.stats.deliveries++;
@@ -38,23 +52,32 @@ export function stepTrucks(w: World, fx?: Fx[]) {
       if (t.logs.straight_log + t.logs.crooked_log === 0) { t.state = 'leaving'; t.timer = sec(2.5); }
       else t.timer = UNLOAD_TICKS_PER_LOG;
     } else if (t.state === 'leaving') {
-      if (--t.timer <= 0) t.state = 'leaving', (t.timer = -1);
+      if (--t.timer <= 0) t.timer = -1;
     }
   }
   w.trucks = w.trucks.filter((t) => !(t.state === 'leaving' && t.timer < 0));
 }
 
 export function logsOnHand(w: World) {
-  const p = pile(w);
-  return get(p.stock, 'straight_log') + get(p.stock, 'crooked_log') + p.inbound;
+  let n = 0;
+  for (const p of pads(w)) n += get(p.stock, 'straight_log') + get(p.stock, 'crooked_log') + p.inbound;
+  return n;
 }
 
-export const vanInterval = (w: World) => (w.upgrades.includes('freight') ? sec(8) : VAN_INTERVAL);
+export const vanInterval = vanIntervalOf;
 
+/** Each loading dock has its own van route. Docks dispatch in a stable order (by id). */
 export function stepVan(w: World, fx?: Fx[]) {
-  if (w.tick < w.van.nextTick) return;
-  w.van.nextTick = w.tick + vanInterval(w);
-  const st = stage(w);
+  for (const dock of findKind(w, 'shipping')) {
+    const van = w.vans[dock.id];
+    if (!van || w.tick < van.nextTick) continue;
+    van.nextTick = w.tick + vanInterval(w);
+    dispatchVan(w, dock, van, fx);
+  }
+}
+
+function dispatchVan(w: World, dock: Building, van: Van, fx?: Fx[]) {
+  const st = buf(w, dock, 'stage')!;
   let n = 0;
   let earned = 0;
   for (const item of SELLABLE) {
@@ -87,11 +110,11 @@ export function stepVan(w: World, fx?: Fx[]) {
     }
   }
   if (n > 0) {
-    w.van.leftTick = w.tick;
-    w.van.carried = n;
+    van.leftTick = w.tick;
+    van.carried = n;
     if (earned > 0) {
       log(w, 'sale', `Van left with ${n} unit${n > 1 ? 's' : ''}. Spot sales ${money(earned)}.`);
-      const [x, y] = serviceTile(findKind(w, 'shipping')[0]);
+      const [x, y] = serviceTile(dock);
       fx?.push({ t: 'sale', amount: earned, x, y });
     }
     fx?.push({ t: 'van' });
@@ -138,7 +161,7 @@ export function stepStanding(w: World) {
   if (!w.standing.enabled || !w.upgrades.includes('standing') || w.tick % 20 !== 0) return;
   if (logsOnHand(w) > w.standing.threshold) return;
   const q = w.quotes[w.standing.grade];
-  if (space(pile(w)) < q.straight + q.crooked) return;
+  if (!pickPad(w, q.straight + q.crooked)) return;
   const reserve = nextPayroll(w);
   if (w.cash - q.price < reserve) return;
   const r = orderTruck(w, w.standing.grade, true);
