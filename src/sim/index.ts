@@ -13,3 +13,4 @@ export * from './invariants';
 export { bestJobFor, carryCap, workerSpeed, isSource } from './dispatch';
 export { cycleTicks, readyRecipe, chuteTargets } from './machines';
 export { bigYard } from './scenarios';
+export * from './playtest';

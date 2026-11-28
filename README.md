@@ -17,6 +17,21 @@ npx vite-node scripts/bench.ts            # sim timing for the 30×30 profiling 
 open http://localhost:5173/?bench          # same yard in the browser; ty.fps() in the console
 ```
 
+## Running a playtest
+
+1. Send testers **https://watsoncolin.github.io/timber-yard/?playtest**. They're asked for an optional name, then play normally. A ● REC badge shows while recording is on.
+2. At the end of each in-game day the game pauses and asks *what held your yard back most today?* before showing any numbers (handoff §9, first design sprint). The day report then shows their answer next to what the game measured.
+3. When they're done, they choose **Menu → Export playtest data** and send you the file. Nothing leaves their browser until then.
+4. Compare everyone:
+
+   ```sh
+   npx vite-node scripts/playtests.ts ~/Downloads/timber-yard-playtest-*.json
+   ```
+
+   The script prints, per tester: days played, final cash, product mix, contracts fulfilled and missed, how often their read of the bottleneck matched the measurement, and whether the recording replays exactly. Across all testers it prints a *said → measured* matrix, notes, decision timelines, and daily numbers. A low hit rate for a stall means that stall doesn't read clearly in the yard.
+
+Each recording segment stores a snapshot at its start plus every command with its tick, so it replays to the identical world. A reload starts a new segment, because the save it resumes from may be a few seconds behind the last command. The analysis groups segments by tester. Recordings are stamped with the build (commit and date).
+
 ## Layout
 
 | Path | What it owns |

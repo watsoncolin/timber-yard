@@ -3,7 +3,7 @@ import {
   TPS, TRUCKS, UPGRADES, WAGE_PER_DAY, buf, buyerName, canHire, canOrder, canPickup, canRemove, canRotate,
   canStationUpgrade, canUpgrade, canUndo, canFire, canMove, MOVE_COST, UNDO_TICKS, chapterDef, chapterUnlocked, day, diagnose, hireCost, landCost, milestoneProgress,
   money, nextPayroll, quoteFor, seasonOf, spotPrice, ticksToDayEnd, topStall, total, unlockedProducts, utilShare,
-  DAY_TICKS, CHAPTERS, canPlace, get, type Building, type Command, type ItemId, type Result, type SellableId,
+  DAY_TICKS, CHAPTERS, canPlace, get, type StallCause, BOTTLENECK_CHOICES, type Building, type Command, type ItemId, type Result, type SellableId,
   type StationUpgradeId, type UpgradeId, type World, type FeedMode, pads, logsOnHand, dayTick, isFixedDock, DOCK_KINDS,
 } from '../sim';
 import { KIND_COLORS } from '../render/buildings';
@@ -12,7 +12,7 @@ import { morph } from './morph';
 
 export type Tool = 'build' | 'land' | 'logs' | 'crew' | 'upgrades' | 'market' | 'goals';
 
-export interface Settings { sfx: number; music: number; reduced: boolean; hints: boolean; autoPauseDialogs: boolean }
+export interface Settings { sfx: number; music: number; reduced: boolean; hints: boolean; playtest: boolean; autoPauseDialogs: boolean }
 
 export interface Game {
   w: World;
@@ -120,7 +120,7 @@ export class UI {
   }
 
   /** End-of-day summary, shown briefly without pausing. */
-  showReport(w: World) {
+  showReport(w: World, answer?: { said: string; measured: StallCause | null }) {
     const d = w.days[w.days.length - 2];
     if (!d) return;
     const net = d.revenue - d.spending - d.wages;
@@ -132,6 +132,7 @@ export class UI {
       <div class="kv"><span>Sales</span><span>${money(d.revenue)}</span><span>Spending</span><span>${money(d.spending)}</span><span>Wages</span><span>${money(d.wages)}</span></div>
       <div class="meta" style="margin-top:6px">${esc(units)}</div>
       ${st ? `<div class="callout" style="margin:8px 0 0"><b>Biggest stall:</b> ${esc(st.label)} (${st.seconds}s).${st.upgrades[0] ? ` <b>${st.upgrades[0].name}</b> could help.` : ''}</div>` : ''}
+      ${answer ? `<div class="meta" style="margin-top:8px">You said: <b style="color:var(--ink)">${esc(answer.said)}</b><br>Game measured: <b style="color:var(--ink)">${answer.measured ? esc(STALL_LABELS[answer.measured]) : 'no major stall'}</b></div>` : ''}
       ${d.contractsMissed ? `<div class="why">Missed ${d.contractsMissed} contract${d.contractsMissed > 1 ? 's' : ''}.</div>` : ''}`);
     this.reportUntil = performance.now() + 14000;
     this.els.report.hidden = false;
@@ -144,7 +145,7 @@ export class UI {
     const speeds = [[0, '❚❚'], [1, '1×'], [2, '2×'], [4, '4×']] as const;
     const pay = nextPayroll(w);
     return `
-      <div class="brand"><i></i>Timber Yard</div>
+      <div class="brand"><i></i>Timber Yard</div>${g.settings.playtest ? '<span class="rec" title="Playtest mode is recording. Export from the menu.">● REC</span>' : ''}
       <div class="stat"><small>Cash</small><b class="${w.cash < 0 ? 'neg' : ''}">${money(w.cash)}</b></div>
       <div class="stat"><small>Day ${d} · ${seasonOf(d).name}</small><div class="clock"><span style="width:${pct(dayTick(w) / DAY_TICKS)}"></span></div></div>
       <div class="stat"><small>Payroll in ${secs(ticksToDayEnd(w))}</small><b class="${w.cash < pay ? 'neg' : ''}">${money(pay)}</b></div>
@@ -511,6 +512,8 @@ export class UI {
     this.update();
   }
 }
+
+const STALL_LABELS = Object.fromEntries(BOTTLENECK_CHOICES.map((c) => [c.id, c.label])) as Record<StallCause, string>;
 
 const WORKER_UTIL = [['hauling', 'Hauling', '#ffd166'], ['walking', 'Walking empty', '#9be7ff'], ['blocked', 'Blocked', '#ff6b5e'], ['idle', 'Idle', '#5a5045']] as const;
 const MACHINE_UTIL = [['working', 'Processing', '#8fd17a'], ['starved', 'Starved', '#cfc6b4'], ['output_blocked', 'Output full', '#f0a020'], ['waste_blocked', 'Waste full', '#ff6b5e'], ['paused', 'Paused', '#8fa3b8']] as const;

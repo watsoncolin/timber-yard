@@ -1,10 +1,11 @@
 import {
   apply, BUILDINGS, CHAPTERS, diagnose, bestMoveRotation, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
-  landCost, serialize, step, loadFirst, bigYard, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
+  landCost, serialize, step, loadFirst, BOTTLENECK_CHOICES, type BottleneckChoice, bigYard, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
 } from './sim';
 import { Renderer, type ViewState } from './render/renderer';
 import { UI, placementTip, moveTip, type Game, type Settings, type Tool } from './ui/ui';
 import { Music, Sfx } from './ui/audio';
+import { PlaytestRecorder } from './ui/playtest';
 
 const SAVE_KEY = 'timber-yard/save';
 const LAST_GOOD_KEY = 'timber-yard/last-good';
@@ -18,9 +19,11 @@ const dialog = document.getElementById('dialog')!;
 const renderer = new Renderer(canvas);
 const sfx = new Sfx();
 const music = new Music();
+const playtest = new PlaytestRecorder();
+const recording = () => game.settings.playtest && !(window as unknown as { saveDisabled?: boolean }).saveDisabled;
 
 function loadSettings(): Settings {
-  const d: Settings = { sfx: 0.5, music: 0.35, hints: true, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, autoPauseDialogs: true };
+  const d: Settings = { sfx: 0.5, music: 0.35, hints: true, playtest: false, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, autoPauseDialogs: true };
   try { return { ...d, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') }; } catch { return d; }
 }
 
@@ -78,8 +81,10 @@ const game: Game & { dialogOpen: boolean; lastSave: number } = {
 
 function applyCmd(c: Command): Result {
   // Commands apply between ticks: the loop never runs mid-command.
+  const tick = game.w.tick;
   const r = apply(game.w, c);
   if (r.ok) {
+    if (recording()) playtest.record(tick, c);
     sfx.unlock();
     if (['place', 'upgrade', 'stationUpgrade', 'hire', 'buyLand', 'accept'].includes(c.t)) save();
   }
@@ -121,6 +126,7 @@ function newGame(scenario: Scenario) {
 
 function setWorld(w: World) {
   game.w = w;
+  if (recording()) playtest.attach(w);
   lastLogTick = w.log.length ? w.log[w.log.length - 1].tick : -1;
   lastStatus.clear();
   game.select(null);
@@ -219,6 +225,46 @@ function showChapter(n: number) {
   }));
 }
 
+// ---------- playtest ----------
+function startPlaytest(after?: () => void) {
+  openDialog(`<div class="kicker">Playtest mode</div><h1>Thanks for testing</h1><div class="title-art"></div>
+    <p>At the end of each in-game day you'll get one question: what held your yard back? Answer from your gut, then you'll see what the game measured.</p>
+    <p>The game records your actions and in-game numbers so the designer can replay your session. It stays in this browser until you choose <b>Menu → Export playtest data</b> and send the file.</p>
+    <label>Name or initials (optional) <input type="text" id="ptname" maxlength="40" value="${playtest.tester.replace(/"/g, '&quot;')}" style="flex:1;max-width:220px;background:#1a1510;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px"></label>
+    <div class="btns"><button class="btn" data-d="go">Start recording</button><button class="btn ghost" data-d="no">Not now</button></div>`, () => bind({
+    go: () => {
+      playtest.tester = (document.getElementById('ptname') as HTMLInputElement).value;
+      game.settings.playtest = true;
+      applySettings();
+      playtest.attach(game.w);
+      closeDialog();
+      after?.();
+    },
+    no: () => { closeDialog(); after?.(); },
+  }));
+}
+
+function askBottleneck() {
+  const w = game.w;
+  const ended = w.days.length >= 2 ? w.days[w.days.length - 2].day : 1;
+  const t0 = performance.now();
+  let note = '';
+  const finish = (said: BottleneckChoice) => {
+    note = (document.getElementById('ptnote') as HTMLTextAreaElement | null)?.value ?? '';
+    const a = playtest.day(w, said, note, Math.round(performance.now() - t0));
+    closeDialog();
+    ui.showReport(w, a ? { said: BOTTLENECK_CHOICES.find((c) => c.id === a.said)?.label ?? 'Skipped', measured: a.measured } : undefined);
+  };
+  openDialog(`<div class="kicker">Day ${ended} closed · playtest</div><h1>Quick question</h1><div class="title-art"></div>
+    <p>Before you see the numbers: <b style="color:var(--ink)">what held your yard back most today?</b></p>
+    <div class="btns" style="flex-direction:column;align-items:stretch">${BOTTLENECK_CHOICES.map((c) => `<button class="btn ${c.id === 'unsure' ? 'ghost' : ''}" data-d="${c.id}" style="text-align:left">${c.label}</button>`).join('')}</div>
+    <label style="flex-direction:column;align-items:stretch;gap:4px;margin-top:10px">Anything else? (optional)
+      <textarea id="ptnote" rows="2" maxlength="500" style="background:#1a1510;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:13px var(--body)"></textarea></label>
+    <div class="btns"><button class="btn ghost" data-d="skip">Skip</button></div>`, () => {
+    bind(Object.fromEntries([...BOTTLENECK_CHOICES.map((c) => [c.id, () => finish(c.id)]), ['skip', () => finish('skipped')]]));
+  });
+}
+
 function showMenu() {
   const s = game.settings;
   openDialog(`<div class="kicker">Paused</div><h1>Menu</h1><div class="title-art"></div>
@@ -233,6 +279,12 @@ function showMenu() {
       <button class="btn ghost" data-d="exp">Export save</button>
       <button class="btn ghost" data-d="imp">Import save…</button>
       <button class="btn ghost" data-d="title">Title screen</button>
+    </div>
+    <h3 style="margin-top:18px">Playtest</h3>
+    ${s.playtest
+      ? `<p style="font-size:12px;margin:4px 0">Recording${playtest.tester ? ` as <b>${playtest.tester.replace(/</g, '&lt;')}</b>` : ''}: ${playtest.stats().days} day${playtest.stats().days === 1 ? '' : 's'} across ${playtest.stats().segments} segment${playtest.stats().segments === 1 ? '' : 's'}. Nothing leaves this browser until you export.</p>
+        <div class="btns" style="margin-top:6px"><button class="btn" data-d="ptexport">Export playtest data</button><button class="btn ghost" data-d="ptstop">Stop playtest mode</button>`
+      : `<p style="font-size:12px;margin:4px 0">Answer one question at the end of each day, then export a file for the designer.</p><div class="btns" style="margin-top:6px"><button class="btn ghost" data-d="ptstart">Start playtest mode</button>`}
     </div>${HELP}`, () => {
     bind({
       resume: () => closeDialog(),
@@ -240,6 +292,9 @@ function showMenu() {
       exp: exportSave,
       imp: importSave,
       title: () => { save(); closeDialog(false); showTitle(); },
+      ptexport: () => { playtest.export(game.w); flash('Playtest file downloaded.'); },
+      ptstop: () => { playtest.detach(); s.playtest = false; applySettings(); showMenu(); },
+      ptstart: () => { closeDialog(false); startPlaytest(); },
     });
     dialog.querySelectorAll<HTMLInputElement>('[data-s]').forEach((el) => el.addEventListener('input', () => {
       if (el.dataset.s === 'sfx') s.sfx = Number(el.value);
@@ -499,7 +554,7 @@ function frame(now: number) {
     renderer.ingest(game.w, fx, view.reduced);
     sfx.play(game.w, fx);
     for (const e of fx) {
-      if (e.t === 'day') { save(); ui.showReport(game.w); }
+      if (e.t === 'day') { save(); if (recording()) askBottleneck(); else ui.showReport(game.w); }
       if (e.t === 'chapter') { save(); showChapter(e.chapter); }
     }
   }
@@ -518,7 +573,12 @@ applySettings();
 renderer.resize();
 renderer.centerOn(game.w, 2.5, 2);
 ui.update();
-if (new URLSearchParams(location.search).has('bench')) {
+const params = new URLSearchParams(location.search);
+if (params.has('playtest') && !game.settings.playtest) {
+  // opened from a playtest link: ask once, then continue to the title screen
+  showTitle();
+  startPlaytest(() => showTitle());
+} else if (params.has('bench')) {
   // Profiling scenario (handoff §8): 30x30, 40 stations, 30 workers. Not saved.
   setWorld(bigYard().w);
   renderer.centerOn(game.w, 15, 15);
@@ -529,11 +589,13 @@ if (new URLSearchParams(location.search).has('bench')) {
   (window as unknown as { saveDisabled: boolean }).saveDisabled = true;
 } else showTitle();
 requestAnimationFrame(frame);
+// keep the current segment's end state fresh alongside autosaves
+setInterval(() => { if (recording()) { playtest.touch(game.w); playtest.persist(); } }, 30000);
 // frame-time sampling for profiling: ty.fps()
 const frameTimes: number[] = [];
 (function sample(t0: number) { requestAnimationFrame((t) => { frameTimes.push(t - t0); if (frameTimes.length > 300) frameTimes.shift(); sample(t); }); })(performance.now());
 const fps = () => { const s = [...frameTimes].sort((a, b) => a - b); return { avgMs: +(s.reduce((a, b) => a + b, 0) / s.length).toFixed(2), p95Ms: +s[Math.floor(s.length * 0.95)].toFixed(2) }; };
-window.addEventListener('beforeunload', () => { if (!game.dialogOpen) save(); });
+window.addEventListener('beforeunload', () => { if (!game.dialogOpen) save(); if (recording()) { playtest.touch(game.w); playtest.persist(); } });
 
 // debug handle for playtesting from the console
 (window as unknown as { ty: unknown }).ty = { game, save, newGame, fps };
