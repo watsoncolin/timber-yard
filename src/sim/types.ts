@@ -122,7 +122,8 @@ export interface Contract {
   featured?: boolean;
 }
 
-export type Policy = { mode: 'sell' | 'recipe' | 'floor'; floor: number };
+/** recipeShare: while a contract for this product is open, the share of units sent to recipes instead (0 = contract first). */
+export type Policy = { mode: 'sell' | 'recipe' | 'floor'; floor: number; recipeShare?: number };
 
 export interface DayStats {
   day: number;
@@ -198,6 +199,7 @@ export interface World {
   ledger: LedgerEntry[]; // bounded
   log: LogEvent[]; // bounded
   coach: { dismissed: string[] }; // onboarding hints the player closed (schema 2)
+  shareCounts: Partial<Record<SellableId, { recipe: number; contract: number }>>; // units routed each way since the contract opened (schema 4)
 }
 
 export type Command =
@@ -215,6 +217,7 @@ export type Command =
   | { t: 'pause'; id: string; on: boolean }
   | { t: 'feed'; id: string; feed: FeedMode }
   | { t: 'policy'; item: SellableId; mode: Policy['mode']; floor?: number }
+  | { t: 'recipeShare'; item: SellableId; share: number }
   | { t: 'accept'; id: string }
   | { t: 'upgrade'; id: UpgradeId }
   | { t: 'stationUpgrade'; id: string; upgrade: StationUpgradeId }

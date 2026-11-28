@@ -23,8 +23,22 @@ export function contractNeed(w: World, item: ItemId): number {
   return Math.max(0, need);
 }
 
-/** Whether a recipe at this building may consume this item (feed mode, policy, contract protection). */
-export function inputAccepts(w: World, b: Building, item: ItemId): boolean {
+export const recipeShare = (w: World, item: SellableId) => w.policies[item]?.recipeShare ?? 0;
+
+/** While a contract is open, whose turn is the next unit: recipes or the contract? Keeps the chosen split over time. */
+export function shareTurn(w: World, item: SellableId): 'recipe' | 'contract' {
+  const s = recipeShare(w, item);
+  if (s <= 0) return 'contract';
+  if (s >= 1) return 'recipe';
+  const c = w.shareCounts[item] ?? { recipe: 0, contract: 0 };
+  return c.recipe < s * (c.recipe + c.contract + 1) ? 'recipe' : 'contract';
+}
+
+/**
+ * Whether a recipe at this building may consume this item (feed mode, policy, contract share).
+ * `committed` skips the turn check: a haul already assigned on the recipe's turn stays valid at pickup.
+ */
+export function inputAccepts(w: World, b: Building, item: ItemId, committed = false): boolean {
   const def = BUILDINGS[b.kind];
   const ib = def.buffers.find((d) => d.key === 'in');
   if (!ib || !ib.accepts.includes(item)) return false;
@@ -33,9 +47,12 @@ export function inputAccepts(w: World, b: Building, item: ItemId): boolean {
     if (b.feed === 'logs' && item !== 'crooked_log') return false;
   }
   if (isSellable(item)) {
-    const p = w.policies[item];
-    if (p.mode === 'sell') return false;
-    if (contractNeed(w, item) > 0) return false; // stock reserve protects the contract
+    if (contractNeed(w, item) > 0) {
+      // the contract has first claim unless the player set a recipe share
+      if (recipeShare(w, item) <= 0) return false;
+      return committed || shareTurn(w, item) === 'recipe';
+    }
+    if (w.policies[item].mode === 'sell') return false;
   }
   return true;
 }

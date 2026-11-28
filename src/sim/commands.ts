@@ -376,13 +376,21 @@ export function apply(w: World, c: Command): Result {
     }
     case 'policy': {
       if (!ITEMS[c.item]?.sellable) return no('Not a product');
-      w.policies[c.item] = { mode: c.mode, floor: c.floor ?? w.policies[c.item].floor };
+      w.policies[c.item] = { ...w.policies[c.item], mode: c.mode, floor: c.floor ?? w.policies[c.item].floor };
+      return ok;
+    }
+    case 'recipeShare': {
+      if (!ITEMS[c.item]?.sellable) return no('Not a product');
+      const share = Math.max(0, Math.min(1, c.share));
+      w.policies[c.item] = { ...w.policies[c.item], recipeShare: share };
       return ok;
     }
     case 'accept': {
       const k = w.contracts.find((x) => x.id === c.id);
       if (!k || k.state !== 'offered') return no('Offer no longer available');
       if (w.contracts.filter((x) => x.state === 'active').length >= MAX_ACTIVE_CONTRACTS) return no(`At most ${MAX_ACTIVE_CONTRACTS} active contracts`);
+      // a fresh split tally for each contract period
+      if (!w.contracts.some((x) => x.state === 'active' && x.item === k.item)) w.shareCounts[k.item] = { recipe: 0, contract: 0 };
       k.state = 'active';
       log(w, 'contract', `Accepted: ${k.qty} ${ITEMS[k.item].plural} for ${buyerName(k.buyer)} by end of day ${k.deadlineDay}.`);
       return ok;

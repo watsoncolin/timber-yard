@@ -1,7 +1,7 @@
-import { BUILDINGS, ITEMS, UPGRADES, TPS, type ItemId, type StallCause, type UpgradeDef } from './content';
+import { BUILDINGS, ITEMS, UPGRADES, TPS, type ItemId, type SellableId, type StallCause, type UpgradeDef } from './content';
 import type { Building, World } from './types';
 import { available, buf, get, space, total, findKind } from './world';
-import { contractNeed, flowAllowed, shipAllowed, cap } from './rules';
+import { contractNeed, flowAllowed, shipAllowed, cap, recipeShare } from './rules';
 import { isSource } from './dispatch';
 import { buyerName } from './market';
 import { shippingFull, vanInterval } from './logistics';
@@ -89,7 +89,9 @@ function starved(w: World, b: Building): Diagnosis {
   if (ITEMS[item].sellable) {
     if (contractNeed(w, item) > 0) {
       const c = w.contracts.find((k) => k.state === 'active' && k.item === item)!;
-      return { tone: 'warn', title, hint: `${cap(ITEMS[item].plural)} are reserved for the ${buyerName(c.buyer)} contract.` };
+      return { tone: 'warn', title, hint: recipeShare(w, item as SellableId) > 0
+        ? `Sharing ${ITEMS[item].plural} with the ${buyerName(c.buyer)} contract (${Math.round(recipeShare(w, item as SellableId) * 100)}% to recipes). Waiting for its turn.`
+        : `${cap(ITEMS[item].plural)} are reserved for the ${buyerName(c.buyer)} contract. Set a recipe share in Market to send some here too.` };
     }
     const p = w.policies[item as 'board'];
     if (p.mode === 'sell') return { tone: 'warn', title, hint: `${cap(ITEMS[item].name === 'board' ? 'Lumber' : ITEMS[item].plural)} is set to sell immediately. Set it to “Hold for recipes” in Market.` };

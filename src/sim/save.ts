@@ -20,6 +20,8 @@ export const migrations: Record<number, (w: any) => any> = {
     const { van, ...rest } = w;
     return { ...rest, vans: { [ship.id]: van }, trucks: w.trucks.map((t: object) => ({ ...t, pad: recv.id })) };
   },
+  // 3 -> 4: recipe share tallies for contracts
+  3: (w) => ({ ...w, shareCounts: {} }),
 };
 
 export function deserialize(text: string): World {

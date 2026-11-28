@@ -294,8 +294,24 @@ export class UI {
           <option value="floor" ${pol.mode === 'floor' ? 'selected' : ''}>Sell at or above…</option>
         </select>
         ${pol.mode === 'floor' ? `<input type="number" min="0" step="0.5" value="${(pol.floor / 100).toFixed(2)}" data-chg="floor:${p}" aria-label="Floor price in dollars">` : '<span></span>'}</div>`;
+      // products that a recipe also uses can be split with an open contract
+      const usedBy = BUILD_ORDER.filter((k) => chapterUnlocked(w, k) && BUILDINGS[k].recipes.some((r) => r.inputs[p]));
+      if (usedBy.length) {
+        const share = pol.recipeShare ?? 0;
+        const open = w.contracts.some((c) => c.state === 'active' && c.item === p);
+        const tally = w.shareCounts[p];
+        s += `<div class="policy share"><span></span>
+          <label class="meta" style="display:contents">
+            <span class="sub">While a ${ITEMS[p].name} contract is open, send to ${usedBy.map((k) => BUILDINGS[k].name.toLowerCase()).join(', ')}:</span>
+            <select data-chg="share:${p}" aria-label="Share of ${ITEMS[p].plural} sent to recipes while a contract is open">
+              ${[[0, 'None: contract first'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%']].map(([v, l]) => `<option value="${v}" ${share === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </label></div>
+          ${open && tally ? `<div class="meta share-tally">This contract so far: ${tally.contract} to the contract · ${tally.recipe} to recipes</div>` : ''}
+          ${share > 0 && open ? `<div class="meta share-tally">The contract fills about ${Math.round((1 / (1 - share)) * 10) / 10}× slower. Watch the deadline.</div>` : ''}`;
+      }
     }
-    s += `<div class="meta">Priority when a unit qualifies twice: active contracts first, then recipes (unless “Sell on arrival”), then spot sale.</div>`;
+    s += `<div class="meta">Priority when a unit qualifies twice: active contracts first (unless you set a recipe share), then recipes (unless “Sell on arrival”), then spot sale.</div>`;
     s += '<h3>Contracts</h3>';
     const active = w.contracts.filter((c) => c.state === 'active');
     const offered = w.contracts.filter((c) => c.state === 'offered');
@@ -305,7 +321,7 @@ export class UI {
       s += `<div class="card sel"><div class="row"><span class="title">${esc(buyerName(c.buyer))}</span><b class="num">${money(c.qty * c.price)}</b></div>
         <div class="meta">${c.delivered}/${units_(c.item, c.qty)} at ${money(c.price)} · due in ${secs(dl)} (end of day ${c.deadlineDay})</div>
         <div class="bar"><span style="width:${pct(c.delivered / c.qty)};background:var(--ok)"></span></div>
-        <div class="meta" style="font-size:11px">Shipped ${c.item === 'board' ? 'boards' : ITEMS[c.item].plural} go to this contract before spot sale.</div></div>`;
+        <div class="meta" style="font-size:11px">Shipped ${ITEMS[c.item].plural} go to this contract before spot sale.${(w.policies[c.item].recipeShare ?? 0) > 0 ? ` ${Math.round((w.policies[c.item].recipeShare ?? 0) * 100)}% of ${ITEMS[c.item].plural} go to recipes meanwhile.` : ''}</div></div>`;
     }
     for (const c of offered) {
       const canAcc: Result = active.length >= MAX_ACTIVE_CONTRACTS ? { ok: false, reason: `At most ${MAX_ACTIVE_CONTRACTS} active contracts` } : { ok: true };
@@ -488,6 +504,7 @@ export class UI {
     if (a === 'pol') g.issue({ t: 'policy', item: b as SellableId, mode: el.value as 'sell', floor: g.w.policies[b as SellableId].floor || spotPrice(g.w, b as SellableId).price });
     if (a === 'floor') g.issue({ t: 'policy', item: b as SellableId, mode: 'floor', floor: Math.round(Number(el.value) * 100) });
     if (a === 'feed') g.issue({ t: 'feed', id: b, feed: el.value as FeedMode });
+    if (a === 'share') g.issue({ t: 'recipeShare', item: b as SellableId, share: Number(el.value) });
     if (a === 'sgrade') g.issue({ t: 'standing', enabled: g.w.standing.enabled, grade: el.value as 'mixed' });
     el.blur();
     this.cache.clear();

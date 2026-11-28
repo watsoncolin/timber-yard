@@ -1,8 +1,8 @@
-import { HANDLE_TICKS, ITEMS, LOGS, TPS, WORKER_SPEED, type ItemId } from './content';
+import { HANDLE_TICKS, ITEMS, LOGS, TPS, WORKER_SPEED, type ItemId, type SellableId } from './content';
 import type { Buffer, Fx, Worker, World } from './types';
 import { available, add, newId, serviceTile, space, total } from './world';
 import { distance, pathTo } from './path';
-import { flowAllowed, contractNeed, logConsumers, inputAccepts, shipAllowed } from './rules';
+import { flowAllowed, contractNeed, logConsumers, inputAccepts, shipAllowed, shareTurn } from './rules';
 
 export const carryCap = (w: World, dst: Buffer) => {
   if (dst.role === 'shipping' && w.upgrades.includes('pallets')) return 4;
@@ -65,7 +65,8 @@ export function bestJobFor(w: World, wk: Worker): Candidate | null {
             if (item === 'crooked_log' && db.kind === 'sawmill' && lc.others > 0) score -= 600;
           }
         } else if (dst.role === 'shipping') {
-          score = 250 + (contractNeed(w, item) > 0 ? 250 : 0);
+          // contract shipments jump the queue, except on the recipes' turn of a shared split
+          score = 250 + (contractNeed(w, item) > 0 && (!ITEMS[item].sellable || shareTurn(w, item as SellableId) === 'contract') ? 250 : 0);
         } else if (dst.role === 'receiving') {
           score = 100;
         } else if (dst.role === 'store') {
@@ -92,6 +93,12 @@ export function bestJobFor(w: World, wk: Worker): Candidate | null {
 }
 
 export function assign(w: World, wk: Worker, c: Candidate) {
+  // tally the split between recipes and an open contract
+  if (ITEMS[c.item].sellable && contractNeed(w, c.item) > 0 && (c.dst.role === 'input' || c.dst.role === 'shipping')) {
+    const k = (w.shareCounts[c.item as SellableId] ??= { recipe: 0, contract: 0 });
+    if (c.dst.role === 'input') k.recipe += c.qty;
+    else k.contract += c.qty;
+  }
   add(c.src.claimed, c.item, c.qty);
   c.dst.inbound += c.qty;
   wk.job = { id: newId(w, 'j'), src: c.src.id, dst: c.dst.id, item: c.item, qty: c.qty, phase: 'to_src' };
@@ -211,7 +218,7 @@ function finishHandle(w: World, wk: Worker, fx?: Fx[]) {
 function flowAllowedForCommitted(w: World, _src: Buffer, dst: Buffer, item: ItemId): boolean {
   const db = w.buildings[dst.building];
   if (!db || db.removing) return false;
-  if (dst.role === 'input') return !db.paused && inputAccepts(w, db, item);
+  if (dst.role === 'input') return !db.paused && inputAccepts(w, db, item, true);
   if (dst.role === 'shipping') return jobIsForContract(w, item) || shipAllowed(w, item).ok;
   return true;
 }
