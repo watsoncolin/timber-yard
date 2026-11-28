@@ -100,7 +100,7 @@ export class UI {
     this.hintBuilding = h?.building?.(w)?.id ?? null;
     this.els.coach.hidden = !h;
     if (h) this.set(this.els.coach, `<span class="tag">${h.urgent ? 'Attention' : 'Next'}</span><span>${esc(h.text)}</span>
-      ${h.tool ? `<button class="btn ghost" data-act="tool:${h.tool}">Open ${TOOLS.find((t) => t.id === h.tool)!.label}</button>` : ''}
+      ${h.tool && g.tool !== h.tool ? `<button class="btn ghost" data-act="tool:${h.tool}">Open ${TOOLS.find((t) => t.id === h.tool)!.label}</button>` : ''}
       ${this.hintBuilding ? `<button class="btn ghost" data-act="selb:${this.hintBuilding}">Show me</button>` : ''}
       <button class="close" data-act="dismiss:${h.id}" aria-label="Dismiss hint" title="Dismiss">×</button>`);
     this.els.coach.classList.toggle('urgent', !!h?.urgent);

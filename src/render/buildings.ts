@@ -255,7 +255,7 @@ export function drawGhost(ctx: CanvasRenderingContext2D, kind: string, x: number
   const f: Frame = { tx: x, ty: y, rot };
   ctx.save();
   ctx.globalAlpha = 0.6;
-  const c = ok ? KIND_COLORS[kind] ?? '#888' : '#b33';
+  const c = ok ? KIND_COLORS[kind] ?? '#888888' : '#c0392b';
   prism(ctx, f, 0.08, 0.08, 0.92, 0.92, 0, kind === 'press' ? 26 : kind === 'shed' ? 28 : 14, c);
   ctx.restore();
   // front marker

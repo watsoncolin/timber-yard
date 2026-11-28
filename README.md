@@ -10,6 +10,9 @@ npm run dev        # http://localhost:5173
 npm test           # simulation scenario tests (handoff §10)
 npm run build      # typecheck + production bundle in dist/
 npx vite-node scripts/balance.ts [days]   # headless firewood-vs-lumber fixture run
+npx vite-node scripts/campaign.ts [seeds] # bot plays the whole campaign, reports chapter pacing
+npx vite-node scripts/bench.ts            # sim timing for the 30×30 profiling yard
+open http://localhost:5173/?bench          # same yard in the browser; ty.fps() in the console
 ```
 
 ## Layout
@@ -26,6 +29,9 @@ npx vite-node scripts/balance.ts [days]   # headless firewood-vs-lumber fixture 
 | `src/render/` | Canvas 2D isometric renderer. All art is procedural (no image assets). Includes depth sorting, interpolated motion, particles, and badges. |
 | `src/ui/` | HTML interface: top bar, tool strip, drawers, inspector, log, dialogs, and synthesized sound effects. |
 | `tests/` | Vitest scenarios for starter flow, waste backpressure, competing transfers, pickup race, layout change, market boundary, deadline and wages, save parity, replay, and soak. |
+| `src/sim/scenarios.ts` | Profiling yard (30×30, 40 stations, 30 workers). |
+| `src/sim/bot.ts` | Reasonable-player bot used by the campaign test and script. |
+| `src/ui/coach.ts` | Onboarding: one context-aware "next step" hint at a time, pointing at a tool or a station. |
 | `scripts/balance.ts` | Reactive bots playing the three-day economy fixture. Prints the metrics the handoff asks for. |
 
 ## Core rules (as implemented)
@@ -41,11 +47,26 @@ npx vite-node scripts/balance.ts [days]   # headless firewood-vs-lumber fixture 
 
 ## Milestone status vs. handoff §9
 
-- **M0 Production foundation.** Done: deterministic sim, data separated from rendering, tests, JSON save/load, replay, mid-haul save parity.
-- **M1 First complete yard.** Done: isometric map, placement with port preview, BFS pathfinding, hauling animation, inspection, waste recovery, land expansion, keyboard and mouse controls.
-- **M2 Economy slice.** Done: daily prices, a three-day forecast, mixed and premium trucks, sales policies, contracts, payroll, salvage recovery. Both strategies work in the fixture (see below).
-- **M3 Progression.** Partly done. In place: upgrade milestones, all six machines plus covered storage, four chapters, seasons, and repeat buyers (trust). Still needed: real playtests and per-chapter tutorial pacing.
-- **M4 Polish.** Not started. Covers music, final art pass, the accessibility audit, browser QA, the 30×30 profiling scenario, and save migrations beyond schema 1.
+- **M0 Production foundation.** Done. The sim is deterministic, data is separate from rendering, and the tests cover JSON save/load, replay, and mid-haul save parity.
+- **M1 First complete yard.** Done. Isometric map, placement with port preview, BFS pathfinding, hauling animation, inspection, waste recovery, land expansion, keyboard and mouse.
+- **M2 Economy slice.** Done. Daily prices with a three-day forecast, two truck grades, sales policies, contracts, payroll, salvage recovery. Both strategies work in the fixture.
+- **M3 Progression.** Done, apart from human playtests:
+  - Four chapters with an onboarding coach.
+  - Upgrade milestones, all six machines plus covered storage, seasons, and repeat buyers.
+  - A bot finishes the campaign on every seed tried, around day 29 (`tests/campaign.test.ts`).
+  - The playtester gate in the handoff (three people explaining a tradeoff they made) still needs real players.
+- **M4 Release polish.** Mostly done:
+  - **Audio.** Synthesized music and effects with separate volumes.
+  - **Visuals.** Seasonal art, truck unloading animation, and reduced motion.
+  - **Accessibility.** Keyboard-only build/inspect/cycle, a screen-reader announcer for stalls, contracts and chapters, focus-trapped dialogs, and status shown by shape as well as colour.
+  - **Saves.** Schema migrations with a pre-migration snapshot and last-good fallback.
+  - **Daily feedback.** An end-of-day report.
+  - **Performance.** The profiling yard costs about 6 ms of sim per real second at 4×, and renders at about 8 ms per frame in Chrome.
+  - **Remaining.** QA in Safari and Firefox (only Chrome was tested), a dedicated art pass by an artist, and balance tuning from real players.
+
+## Controls
+
+Space pauses. 1/2/3 set speed. B, L, T, H, U, M and G open the panels. The arrow keys move the plot cursor and Enter inspects or places. R rotates. P pauses the selected station. [ and ] cycle stations, and N jumps to the next stalled one. Esc cancels or opens the menu. The mouse wheel zooms toward the cursor and dragging pans.
 
 ## Balance snapshot (fixture, `scripts/balance.ts 6`)
 

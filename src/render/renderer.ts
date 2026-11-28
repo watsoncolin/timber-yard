@@ -1,5 +1,5 @@
 import {
-  BUILDINGS, TPS, VAN_INTERVAL, buf, flowAllowed, isOwned, landCost, money, serviceTile, workerSpeed,
+  seasonOf, day, UNLOAD_TICKS_PER_LOG, BUILDINGS, TPS, VAN_INTERVAL, buf, flowAllowed, isOwned, landCost, money, serviceTile, workerSpeed,
   type Building, type Fx, type ItemId, type World, isSource,
 } from '../sim';
 import { TH, TW, fromIso, iso, poly, prism, shade } from './iso';
@@ -21,6 +21,14 @@ export interface ViewState {
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; r: number }
 interface Floater { x: number; y: number; text: string; life: number; color: string }
 
+interface Palette { inA: string; inB: string; outA: string; outB: string; ownA: string; ownB: string; tree: string; bg: string; snow: boolean; blades: string }
+const PALETTES: Record<string, Palette> = {
+  Spring: { inA: '#88a457', inB: '#80a050', outA: '#6f8f47', outB: '#698944', ownA: '#c7b187', ownB: '#c0a97e', tree: '#3f6b35', bg: '#5f7f3d', snow: false, blades: 'rgba(40,70,20,0.35)' },
+  Summer: { inA: '#93a84f', inB: '#8aa04a', outA: '#7a9042', outB: '#73893e', ownA: '#cdb388', ownB: '#c6ab7f', tree: '#3d6630', bg: '#69803a', snow: false, blades: 'rgba(60,70,20,0.35)' },
+  Autumn: { inA: '#a09a52', inB: '#97904b', outA: '#857f43', outB: '#7d773f', ownA: '#c4ad85', ownB: '#bca57c', tree: '#8a5a2b', bg: '#78703a', snow: false, blades: 'rgba(90,60,20,0.35)' },
+  Winter: { inA: '#e4eaec', inB: '#dbe2e5', outA: '#cfd8dc', outB: '#c7d1d5', ownA: '#bdb3a3', ownB: '#b5ab9b', tree: '#2f4f3a', bg: '#b9c4c8', snow: true, blades: 'rgba(120,140,150,0.35)' },
+};
+
 const VESTS = ['#f28c28', '#e4d23a', '#5fb0d8', '#d65f8c', '#7ac66b', '#b48ae0'];
 
 export class Renderer {
@@ -32,6 +40,7 @@ export class Renderer {
   private terrain: HTMLCanvasElement | null = null;
   private terrainKey = '';
   private terrainOrigin: [number, number] = [0, 0];
+  private bg = '#5f7f3d';
 
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -140,7 +149,10 @@ export class Renderer {
   }
 
   private buildTerrain(w: World, mode: ViewState['mode']) {
-    const key = `${w.mapVersion}|${mode}|${w.landBought}|${w.cash >= landCost(w.landBought)}`;
+    const season = seasonOf(day(w)).name;
+    const P = PALETTES[season];
+    this.bg = P.bg;
+    const key = `${w.mapVersion}|${mode}|${w.landBought}|${w.cash >= landCost(w.landBought)}|${season}`;
     if (this.terrain && key === this.terrainKey) return;
     this.terrainKey = key;
     const pad = 7;
@@ -162,9 +174,9 @@ export class Renderer {
         const road = y === -1 || y === -2;
         let c: string;
         if (road) c = '#4d4b48';
-        else if (owned) c = h(x, y) > 0.5 ? '#c7b187' : '#c0a97e';
-        else if (inside) c = h(x, y) > 0.5 ? '#88a457' : '#80a050';
-        else c = h(x, y) > 0.5 ? '#6f8f47' : '#698944';
+        else if (owned) c = h(x, y) > 0.5 ? P.ownA : P.ownB;
+        else if (inside) c = h(x, y) > 0.5 ? P.inA : P.inB;
+        else c = h(x, y) > 0.5 ? P.outA : P.outB;
         const pts: [number, number][] = [iso(x, y), iso(x + 1, y), iso(x + 1, y + 1), iso(x, y + 1)];
         poly(g, pts, c, road ? undefined : owned ? 'rgba(120,96,60,0.25)' : 'rgba(40,60,20,0.12)', 0.6);
         if (owned) {
@@ -176,7 +188,7 @@ export class Renderer {
             g.fillRect(sx, sy, 1.2, 1.2);
           }
         } else if (!road) {
-          g.strokeStyle = 'rgba(40,70,20,0.35)';
+          g.strokeStyle = P.blades;
           g.lineWidth = 0.7;
           for (let k = 0; k < 4; k++) {
             const u = h(x * 3 + k, y * 13), v = h(y * 7 + k, x * 5);
@@ -232,13 +244,22 @@ export class Renderer {
       g.fillStyle = '#5a3d24';
       g.fillRect(tx - 1.5, ty - 8 * s, 3, 8 * s);
       for (let k = 0; k < 3; k++) {
-        g.fillStyle = shade('#3f6b35', -0.1 + k * 0.1);
+        g.fillStyle = shade(P.tree === '#8a5a2b' && h(x, y + 3) > 0.5 ? '#3f6b35' : P.tree, -0.1 + k * 0.1);
         g.beginPath();
         g.moveTo(tx - (11 - k * 3) * s, ty - (6 + k * 8) * s);
         g.lineTo(tx + (11 - k * 3) * s, ty - (6 + k * 8) * s);
         g.lineTo(tx, ty - (20 + k * 8) * s);
         g.closePath();
         g.fill();
+        if (P.snow) {
+          g.fillStyle = 'rgba(245,250,252,0.9)';
+          g.beginPath();
+          g.moveTo(tx - (5 - k * 1.5) * s, ty - (14 + k * 8) * s);
+          g.lineTo(tx + (5 - k * 1.5) * s, ty - (14 + k * 8) * s);
+          g.lineTo(tx, ty - (20 + k * 8) * s);
+          g.closePath();
+          g.fill();
+        }
       }
     }
     this.terrain = cv;
@@ -248,7 +269,7 @@ export class Renderer {
     const ctx = this.ctx;
     const r = this.canvas.getBoundingClientRect();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#5f7f3d';
+    ctx.fillStyle = this.bg;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     const z = this.cam.zoom * this.dpr;
     ctx.setTransform(z, 0, 0, z, this.cam.x * this.dpr, this.cam.y * this.dpr);
@@ -292,8 +313,9 @@ export class Renderer {
       const [gx, gy] = this.workerGrid(w, wk, alpha);
       list.push({ d: gx + gy - 0.4, draw: () => this.drawWorker(w, wk, gx, gy, a) });
     }
-    if (v.mode === 'build' && v.hover && v.buildKind) {
-      const [hx, hy] = v.hover;
+    const gt = v.hover ?? v.cursor;
+    if (v.mode === 'build' && gt && v.buildKind) {
+      const [hx, hy] = gt;
       list.push({ d: hx + hy + 0.6, draw: () => drawGhost(ctx, v.buildKind!, hx, hy, v.buildRot, v.placeOk) });
     }
     list.sort((p, q) => p.d - q.d);
@@ -405,6 +427,14 @@ export class Renderer {
       if (gx === null) continue;
       const load = t.logs.straight_log + t.logs.crooked_log;
       this.drawTruck(gx, -1, '#a8492f', load, t.state === 'leaving' ? 0 : load, a);
+      if (t.state === 'unloading' && load > 0) {
+        // a log rolls off the bed onto the pile
+        const k = Math.max(0, Math.min(1, 1 - (t.timer - a.alpha) / UNLOAD_TICKS_PER_LOG));
+        const fromX = gx + 0.3, fromY = -0.5, toX = recv.x + 0.5, toY = recv.y + 0.5;
+        const px = fromX + (toX - fromX) * k, py = fromY + (toY - fromY) * k;
+        const z = 12 * (1 - k) + Math.sin(k * Math.PI) * 8;
+        drawItem(this.ctx, t.logs.straight_log >= t.logs.crooked_log ? 'straight_log' : 'crooked_log', iso(px, py, z), [0.89, 0.45], 1);
+      }
     }
     // van on the far lane (y = -2), visits the dock on a fixed schedule
     const interval = w.upgrades.includes('freight') ? 8 * TPS : VAN_INTERVAL;

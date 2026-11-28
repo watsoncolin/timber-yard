@@ -1,6 +1,6 @@
 import {
-  apply, BUILDINGS, CHAPTERS, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
-  landCost, serialize, step, loadFirst, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
+  apply, BUILDINGS, CHAPTERS, diagnose, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
+  landCost, serialize, step, loadFirst, bigYard, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
 } from './sim';
 import { Renderer, type ViewState } from './render/renderer';
 import { UI, placementTip, type Game, type Settings, type Tool } from './ui/ui';
@@ -79,6 +79,7 @@ const ui = new UI(game);
 
 // ---------- saves ----------
 function save() {
+  if ((window as unknown as { saveDisabled?: boolean }).saveDisabled) return;
   try {
     const prev = localStorage.getItem(SAVE_KEY);
     if (prev) localStorage.setItem(LAST_GOOD_KEY, prev);
@@ -109,6 +110,8 @@ function newGame(scenario: Scenario) {
 
 function setWorld(w: World) {
   game.w = w;
+  lastLogTick = w.log.length ? w.log[w.log.length - 1].tick : -1;
+  lastStatus.clear();
   game.select(null);
   game.setTool(null);
   renderer.particles = [];
@@ -171,7 +174,8 @@ const HELP = `<div class="help">
   <div><kbd>U</kbd> upgrades · <kbd>M</kbd> market</div><div><kbd>G</kbd> goals</div>
   <div><kbd>←↑→↓</kbd> move cursor</div><div><kbd>Enter</kbd> inspect / place</div>
   <div><kbd>R</kbd> rotate</div><div><kbd>P</kbd> pause station</div>
-  <div><kbd>Esc</kbd> cancel</div><div>Wheel zoom · drag pan</div></div>`;
+  <div><kbd>[</kbd> <kbd>]</kbd> cycle stations</div><div><kbd>N</kbd> next stalled station</div>
+  <div><kbd>Esc</kbd> cancel / menu</div><div>Wheel zoom · drag pan</div></div>`;
 
 function showTitle() {
   const saved = loadSaved();
@@ -244,6 +248,49 @@ function applySettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(game.settings));
 }
 
+const announcer = document.getElementById('announcer')!;
+function announce(text: string) {
+  announcer.textContent = '';
+  requestAnimationFrame(() => { announcer.textContent = text; });
+}
+const lastStatus = new Map<string, string>();
+const lastStallSay = new Map<string, number>();
+let lastLogTick = -1;
+function watchForAnnouncements() {
+  const w = game.w;
+  for (const b of Object.values(w.buildings)) {
+    const prev = lastStatus.get(b.id);
+    lastStatus.set(b.id, b.status);
+    if (prev === b.status || (b.status !== 'waste_blocked' && b.status !== 'output_blocked')) continue;
+    const now = performance.now();
+    if ((lastStallSay.get(b.id) ?? 0) + 30000 > now) continue;
+    lastStallSay.set(b.id, now);
+    const d = diagnose(w, b);
+    announce(`${BUILDINGS[b.kind].name} stopped. ${d.title}. ${d.hint}`);
+  }
+  for (const l of w.log) {
+    if (l.tick <= lastLogTick) continue;
+    if (l.kind === 'warn' || l.kind === 'contract' || l.kind === 'chapter') announce(l.text);
+  }
+  lastLogTick = w.log.length ? w.log[w.log.length - 1].tick : lastLogTick;
+}
+
+/** Keyboard navigation between stations: ] next, [ previous, N next with a problem. */
+function cycleStation(dir: number, problemsOnly = false) {
+  const w = game.w;
+  const list = Object.values(w.buildings)
+    .filter((b) => !problemsOnly || ['waste_blocked', 'output_blocked'].includes(b.status) || (b.status === 'starved' && b.cycles > 0))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  if (!list.length) { announce(problemsOnly ? 'No stalled stations.' : 'No stations.'); return; }
+  const cur = game.selected?.kind === 'building' ? list.findIndex((b) => b.id === game.selected!.id) : -1;
+  const b = list[(cur + dir + list.length) % list.length];
+  game.select({ kind: 'building', id: b.id });
+  view.cursor = [b.x, b.y];
+  renderer.centerOn(w, b.x + 0.5, b.y + 0.5);
+  const d = diagnose(w, b);
+  announce(`${BUILDINGS[b.kind].name}. ${d.title}. ${d.hint}`);
+}
+
 let flashTimer = 0;
 function flash(text: string) {
   const el = document.getElementById('log')!;
@@ -286,11 +333,14 @@ let placementRot = 0;
 let forced: { tile: string; rot: number } | null = null;
 
 function showTip(html: string | null) {
-  if (!html || !mouse) { tip.hidden = true; return; }
+  // follow the mouse, or the keyboard cursor when there's no hover
+  const at = mouse && view.hover ? mouse : view.cursor ? renderer.gridToScreen(view.cursor[0] + 1, view.cursor[1] + 0.5) : null;
+  if (!html || !at) { tip.hidden = true; return; }
   tip.hidden = false;
   tip.innerHTML = html;
-  tip.style.left = `${mouse[0]}px`;
-  tip.style.top = `${mouse[1]}px`;
+  tip.style.left = `${at[0]}px`;
+  tip.style.top = `${at[1]}px`;
+  if (!view.hover) announce(tip.textContent ?? '');
 }
 
 function actAt(t: [number, number], mx?: number, my?: number) {
@@ -345,8 +395,23 @@ window.addEventListener('blur', () => { drag = null; canvas.classList.remove('gr
 
 window.addEventListener('keydown', (e) => {
   const tgt = e.target as HTMLElement;
-  if (tgt instanceof HTMLInputElement || tgt instanceof HTMLSelectElement || tgt instanceof HTMLTextAreaElement) return;
-  if (game.dialogOpen) { if (e.key === 'Escape') closeDialog(); return; }
+  const typing = tgt instanceof HTMLInputElement || tgt instanceof HTMLSelectElement || tgt instanceof HTMLTextAreaElement;
+  if (typing && !(game.dialogOpen && (e.key === 'Tab' || e.key === 'Escape'))) return;
+  // let focused buttons activate natively
+  if (tgt instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return;
+  if (game.dialogOpen) {
+    if (e.key === 'Escape') closeDialog();
+    if (e.key === 'Tab') {
+      // keep focus inside the dialog
+      const f = [...dialog.querySelectorAll<HTMLElement>('button, input, select, [tabindex]')].filter((x) => !x.hasAttribute('disabled'));
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      const n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i + 1) % f.length;
+      f[n].focus();
+      e.preventDefault();
+    }
+    return;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
   const tools: Record<string, Tool> = { b: 'build', l: 'land', t: 'logs', h: 'crew', u: 'upgrades', m: 'market', g: 'goals' };
@@ -378,13 +443,17 @@ window.addEventListener('keydown', (e) => {
     else if (game.selected?.kind === 'building') game.issue({ t: 'rotate', id: game.selected.id });
   } else if (k === 'p' || k === 'P') {
     if (game.selected?.kind === 'building') { const b = game.w.buildings[game.selected.id]; if (b) game.issue({ t: 'pause', id: b.id, on: !b.paused }); }
-  } else if (k === 'Delete' || k === 'Backspace') {
+  } else if (k === ']') cycleStation(1);
+  else if (k === '[') cycleStation(-1);
+  else if (k === 'n' || k === 'N') cycleStation(1, true);
+  else if (k === 'Delete' || k === 'Backspace') {
     if (game.selected?.kind === 'building') game.confirmRemove = game.selected.id;
   } else return;
   ui.update();
 });
 
 window.addEventListener('resize', () => renderer.resize());
+for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => { sfx.unlock(); music.unlock(); }, { capture: true });
 
 // ---------- loop ----------
 let acc = 0;
@@ -415,7 +484,7 @@ function frame(now: number) {
   music.tick(!game.paused && !game.dialogOpen);
   const alpha = game.paused ? 0 : acc / STEP_MS;
   renderer.render(game.w, view, alpha, now / 1000, dt);
-  if (now - uiT > 120) { ui.update(); uiT = now; }
+  if (now - uiT > 120) { ui.update(); watchForAnnouncements(); uiT = now; }
   requestAnimationFrame(frame);
 }
 
@@ -423,9 +492,22 @@ applySettings();
 renderer.resize();
 renderer.centerOn(game.w, 2.5, 2);
 ui.update();
-showTitle();
+if (new URLSearchParams(location.search).has('bench')) {
+  // Profiling scenario (handoff §8): 30x30, 40 stations, 30 workers. Not saved.
+  setWorld(bigYard().w);
+  renderer.centerOn(game.w, 15, 15);
+  renderer.cam.zoom = 1;
+  renderer.centerOn(game.w, 15, 15);
+  game.paused = false;
+  game.speed = 4;
+  (window as unknown as { saveDisabled: boolean }).saveDisabled = true;
+} else showTitle();
 requestAnimationFrame(frame);
+// frame-time sampling for profiling: ty.fps()
+const frameTimes: number[] = [];
+(function sample(t0: number) { requestAnimationFrame((t) => { frameTimes.push(t - t0); if (frameTimes.length > 300) frameTimes.shift(); sample(t); }); })(performance.now());
+const fps = () => { const s = [...frameTimes].sort((a, b) => a - b); return { avgMs: +(s.reduce((a, b) => a + b, 0) / s.length).toFixed(2), p95Ms: +s[Math.floor(s.length * 0.95)].toFixed(2) }; };
 window.addEventListener('beforeunload', () => { if (!game.dialogOpen) save(); });
 
 // debug handle for playtesting from the console
-(window as unknown as { ty: unknown }).ty = { game, save, newGame };
+(window as unknown as { ty: unknown }).ty = { game, save, newGame, fps };

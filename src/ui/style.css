@@ -148,3 +148,5 @@ body.reduced #strip button.pulse::after { animation: none; opacity: 1; }
 #report .big { font: 700 28px var(--mono); margin: 2px 0 6px; }
 #report .big.up { color: var(--ok); } #report .big.down { color: var(--bad); }
 body.inspecting #report { right: 344px; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
