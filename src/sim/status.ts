@@ -1,7 +1,8 @@
 import { BUILDINGS, ITEMS, UPGRADES, TPS, type ItemId, type SellableId, type StallCause, type UpgradeDef } from './content';
 import type { Building, World } from './types';
-import { available, buf, get, space, total, findKind } from './world';
+import { available, buf, get, space, total } from './world';
 import { contractNeed, flowAllowed, shipAllowed, cap, recipeShare } from './rules';
+import { inputBuf } from './machines';
 import { isSource } from './dispatch';
 import { buyerName } from './market';
 import { shippingFull, vanInterval } from './logistics';
@@ -79,13 +80,14 @@ function outputBlocked(w: World, b: Building): Diagnosis {
 
 function starved(w: World, b: Building): Diagnosis {
   const def = BUILDINGS[b.kind];
-  const ib = buf(w, b, 'in')!;
-  // what does the cheapest recipe still need?
+  // the main recipe for this station, and the first input it is short of
   const r = def.recipes.find((k) => b.kind !== 'grinder' || (b.feed === 'logs' ? k.id === 'grind_log' : k.id === 'grind_offcut'))!;
-  const [item, n] = Object.entries(r.inputs)[0] as [ItemId, number];
-  const have = available(ib, item);
-  const short = n - have;
-  const title = r.inputs.board || r.inputs.offcut ? `Waiting for ${short} ${plural(item, short)}` : `${BUILDINGS[b.kind].buffers.find((d) => d.key === 'in')!.label} empty`;
+  const needs = (Object.entries(r.inputs) as [ItemId, number][]).map(([i, n]) => ({ i, n, ib: inputBuf(w, b, i)! }));
+  const miss = needs.find((x) => available(x.ib, x.i) < x.n) ?? needs[0];
+  const item = miss.i, ib = miss.ib;
+  const short = miss.n - available(ib, item);
+  const isLog = item === 'straight_log' || item === 'crooked_log';
+  const title = !isLog ? `Waiting for ${short} ${plural(item, short)}${b.kind === 'kiln' && item === 'offcut' ? ' (fuel)' : ''}` : `${BUILDINGS[b.kind].buffers.find((d) => d.key === ib.key)!.label} empty`;
   if (ITEMS[item].sellable) {
     if (contractNeed(w, item) > 0) {
       const c = w.contracts.find((k) => k.state === 'active' && k.item === item)!;
@@ -96,9 +98,10 @@ function starved(w: World, b: Building): Diagnosis {
     const p = w.policies[item as 'board'];
     if (p.mode === 'sell') return { tone: 'warn', title, hint: `${cap(ITEMS[item].name === 'board' ? 'Lumber' : ITEMS[item].plural)} is set to sell immediately. Set it to “Hold for recipes” in Market.` };
   }
-  const anyLogs = item === 'straight_log' || item === 'crooked_log';
-  if (anyLogs || b.kind === 'splitter' || b.kind === 'sawmill') {
-    const supply = supplyFor(w, ib, ['straight_log', 'crooked_log']);
+  const anyLogs = isLog;
+  if (anyLogs) {
+    const supply = supplyFor(w, ib, b.kind === 'gangsaw' ? ['straight_log'] : ['straight_log', 'crooked_log']);
+    if (b.kind === 'gangsaw' && supply === 0) return { tone: 'warn', title, hint: 'A gang saw only takes straight logs. Premium trucks are mostly straight.' };
     if (supply > 0) return { tone: 'warn', title, hint: `${supply} logs available. Waiting for a worker.` };
     const t = w.trucks.find((k) => k.state !== 'leaving');
     if (t) return { tone: 'info', title, hint: t.state === 'unloading' ? 'Truck unloading now.' : `Truck arrives in ${secs(t.arriveTick - w.tick)}.` };
@@ -107,7 +110,7 @@ function starved(w: World, b: Building): Diagnosis {
   const supply = supplyFor(w, ib, [item]);
   if (supply > 0) return { tone: 'warn', title, hint: `${supply} available in the yard. Waiting for a worker.` };
   if (item === 'offcut') {
-    if (findKind(w, 'sawmill').length === 0) return { tone: 'warn', title, hint: 'Offcuts come from a sawmill.' };
+    if (!Object.values(w.buildings).some((k) => k.kind === 'sawmill' || k.kind === 'gangsaw')) return { tone: 'warn', title, hint: 'Offcuts come from a sawmill or gang saw.' };
     return { tone: 'info', title, hint: b.kind === 'grinder' ? 'Waiting for the saw to make offcuts. Switch feed to include crooked logs to keep it busy.' : 'Waiting for the saw to make offcuts.' };
   }
   if (item === 'board') return { tone: 'info', title, hint: 'Waiting for the sawmill.' };

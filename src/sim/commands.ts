@@ -1,6 +1,6 @@
 import {
   BUILDINGS, ITEMS, MAX_ACTIVE_CONTRACTS, PICKUP_COST, PICKUP_DELAY, STATION_UPGRADES, STATION_UPGRADE_MIN_CYCLES,
-  TRUCKS, UPGRADES, WAGE_PER_DAY, DOCK_KINDS, MOVE_COST, UNDO_TICKS, hireCost, landCost, type BuildingKind, type TruckGrade, type UpgradeId,
+  TRUCKS, UPGRADES, payrollFor, DOCK_KINDS, SAW_KINDS, MOVE_COST, UNDO_TICKS, hireCost, landCost, type BuildingKind, type TruckGrade, type UpgradeId,
 } from './content';
 import type { Command, Result, World } from './types';
 import {
@@ -219,7 +219,7 @@ export function canPickup(w: World): Result {
   if (w.pickup) return no('A pickup is already booked');
   let n = 0;
   for (const b of Object.values(w.buildings)) {
-    const key = b.kind === 'scrapbay' ? 'store' : b.kind === 'sawmill' ? 'waste' : null;
+    const key = b.kind === 'scrapbay' ? 'store' : SAW_KINDS.includes(b.kind) ? 'waste' : null;
     if (key) n += available(buf(w, b, key)!, 'offcut');
   }
   if (n === 0) return no('No offcuts waiting in saw bins or scrap bays');
@@ -322,7 +322,7 @@ export function apply(w: World, c: Command): Result {
       if (!r.ok) return r;
       const wk = w.workers.find((k) => k.id === c.id)!;
       wk.leaving = true;
-      log(w, 'info', `${wk.name} will finish ${wk.cargo ? 'this haul' : 'up'} and leave. Payroll drops to ${money((w.workers.length - 1) * WAGE_PER_DAY)}/day.`);
+      log(w, 'info', `${wk.name} will finish ${wk.cargo ? 'this haul' : 'up'} and leave. Payroll drops to ${money(payrollFor(w.workers.length - 1))}/day.`);
       return ok;
     }
     case 'belt': {
@@ -369,7 +369,7 @@ export function apply(w: World, c: Command): Result {
       const cost = hireCost(w.workers.length);
       ledger(w, -cost, 'hire', 'New worker');
       const wk = addWorker(w);
-      log(w, 'info', `Hired ${wk.name}. Payroll rises to ${money(w.workers.length * WAGE_PER_DAY)}/day.`);
+      log(w, 'info', `Hired ${wk.name}. Payroll rises to ${money(payrollFor(w.workers.length))}/day.`);
       return ok;
     }
     case 'priority': {
@@ -451,7 +451,7 @@ export function apply(w: World, c: Command): Result {
       if (!w.upgrades.includes('standing')) return no('Requires Standing orders');
       w.standing.enabled = c.enabled;
       if (c.grade) w.standing.grade = c.grade;
-      if (c.threshold !== undefined) w.standing.threshold = Math.max(0, Math.min(12, c.threshold));
+      if (c.threshold !== undefined) w.standing.threshold = Math.max(0, Math.min(pads(w).reduce((a, p) => a + p.capacity, 0), c.threshold));
       return ok;
     }
   }

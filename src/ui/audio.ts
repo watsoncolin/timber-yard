@@ -68,7 +68,7 @@ export class Sfx {
       }
       if (e.t === 'cycleStart') {
         const b = w.buildings[e.building];
-        if (b?.kind === 'sawmill' && this.throttle('saw', 300)) this.tone(240, 0.7, 'sawtooth', 0.05, 0, 1.6);
+        if ((b?.kind === 'sawmill' || b?.kind === 'gangsaw') && this.throttle('saw', 300)) this.tone(240, 0.7, 'sawtooth', 0.05, 0, 1.6);
       }
       if (e.t === 'sale' && this.throttle('sale', 200)) { this.tone(880, 0.18, 'sine', 0.2); this.tone(1320, 0.3, 'sine', 0.18, 0.08); }
       if (e.t === 'cash') { this.tone(660, 0.2, 'triangle', 0.25); this.tone(990, 0.2, 'triangle', 0.25, 0.1); this.tone(1320, 0.4, 'triangle', 0.25, 0.2); }

@@ -69,6 +69,11 @@ export function factoryYard(seed = 7): { w: World; failures: string[] } {
   // furniture shop on the right
   put('B0', 'bench', 15, 4); put('B1', 'bench', 17, 4); put('B2', 'bench', 15, 8); put('B3', 'bench', 17, 8);
   put('B4', 'bench', 19, 4); put('B5', 'bench', 19, 8);
+  // advanced wing along the back: gang saws → kilns (offcuts as fuel) → woodshops; a processor joins the firewood corner
+  put('X0', 'gangsaw', 2, 11); put('X1', 'gangsaw', 5, 11);
+  put('K0', 'kiln', 9, 11); put('K1', 'kiln', 12, 11);
+  put('S0', 'woodshop', 16, 11); put('S1', 'woodshop', 19, 11);
+  put('F2', 'processor', 13, 3);
 
   const link = (a: string, b: string) => {
     const s = at.get(a), d = at.get(b);
@@ -89,6 +94,10 @@ export function factoryYard(seed = 7): { w: World; failures: string[] } {
   [['B0', 'H0'], ['B1', 'H0'], ['B4', 'H0'], ['B2', 'H1'], ['B3', 'H1'], ['B5', 'H1'], ['H0', 'D2'], ['H1', 'D3']].forEach(([a, b]) => link(a, b));
   [['F0', 'D0'], ['F1', 'D0'], ['P0', 'D1'], ['P1', 'D1'], ['G0', 'D2'], ['G1', 'D3']].forEach(([a, b]) => link(a, b));
 
+  // advanced wing belts: straight logs in, boards and offcuts to the kilns, dried boards to the woodshops, tables out
+  [['R0', 'X0'], ['R1', 'X1'], ['R2', 'X0'], ['X0', 'K0'], ['X1', 'K1'], ['X0', 'K1'], ['K0', 'S0'], ['K1', 'S1'], ['K0', 'S1'],
+    ['S0', 'D3'], ['S1', 'D2'], ['R3', 'F2'], ['R0', 'F2'], ['R1', 'F2'], ['F2', 'D0'], ['F2', 'D1'], ['X0', 'B4'], ['X1', 'B5']].forEach(([a, b]) => link(a, b));
+
   // machines arrive broken in: every station upgrade installed
   for (const b of Object.values(w.buildings)) {
     const ups = BUILDINGS[b.kind].stationUpgrades;
@@ -103,10 +112,22 @@ export function factoryYard(seed = 7): { w: World; failures: string[] } {
   }
   // boards feed benches first; surplus sells only at a decent price
   apply(w, { t: 'policy', item: 'board', mode: 'floor', floor: 1200 });
+  apply(w, { t: 'policy', item: 'dried_board', mode: 'recipe' });
+  w.upgrades.push('returns');
   for (let i = 0; i < 2; i++) apply(w, { t: 'hire' });
-  w.standing = { enabled: true, grade: 'mixed', threshold: 40 };
-  for (let i = 0; i < 4; i++) apply(w, { t: 'orderTruck', grade: i % 2 ? 'premium' : 'mixed' });
-  w.coach.dismissed.push('conveyors', 'lay-belts', 'c4-buyers', 'c3-land', 'c3-hire', 'c3-lines', 'docks');
+  w.standing = { enabled: true, grade: 'alternate', threshold: 48 };
+  // construction is on the house: open with $3,000 in the bank
+  const topUp = 300_000 - w.cash;
+  if (topUp > 0) { w.cash += topUp; w.stats.startCash += topUp; }
+  w.days = [];
+  // open with stocked pads so the plant is running from the first minute
+  for (const r of findKind(w, 'receiving')) {
+    const p = buf(w, r, 'pile')!;
+    p.stock = { straight_log: 9, crooked_log: 5 };
+    w.stats.received.straight_log = (w.stats.received.straight_log ?? 0) + 9;
+    w.stats.received.crooked_log = (w.stats.received.crooked_log ?? 0) + 5;
+  }
+  w.coach.dismissed.push('conveyors', 'lay-belts', 'advanced', 'c4-buyers', 'c3-land', 'c3-hire', 'c3-lines', 'docks');
   w.log = [];
   log(w, 'chapter', `Factory showcase: ${Object.keys(w.belts).length} conveyors, ${Object.keys(w.buildings).length} stations, ${w.workers.length} workers.`);
   return { w, failures };

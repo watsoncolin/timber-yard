@@ -67,7 +67,7 @@ export const CHAPTERS: Chapter[] = [
   {
     n: 4, title: 'Established business',
     intro: 'Seasons turn and buyers remember you. Finish the year with loyal customers and money in the bank.',
-    unlocks: 'All equipment. Sandbox continues after the year.',
+    unlocks: 'Advanced machines: gang saw, drying kiln, woodshop, firewood processor. Sandbox continues after the year.',
     objectives: [
       { id: 'buyers', text: 'Three repeat buyers (2+ fulfilled contracts each)', done: (w) => Object.values(w.trust).filter((t) => t >= 2).length >= 3, progress: (w) => `${Object.values(w.trust).filter((t) => t >= 2).length}/3` },
       { id: 'year', text: 'Reach day 29 (one full year)', done: (w) => day(w) >= 29, progress: (w) => `day ${day(w)}/29` },

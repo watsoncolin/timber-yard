@@ -55,6 +55,10 @@ export const HINTS: Hint[] = [
     id: 'lay-belts', text: 'Conveyors are unlocked. In Build, choose Conveyor, click a station to take from, then the station to deliver to. Machine-to-dock belts save the most walking.', tool: 'build',
     when: (w) => w.upgrades.includes('conveyors'), done: (w) => Object.keys(w.belts).length >= 2,
   },
+  {
+    id: 'advanced', text: 'Advanced machines are open: a gang saw (3 boards per straight log), a drying kiln that burns offcuts, a woodshop for dining tables, and a firewood processor.', tool: 'build',
+    when: (w) => w.chapter >= 4 && !w.chapterFlags.factory, done: (w) => Object.values(w.buildings).some((b) => ['gangsaw', 'kiln', 'woodshop', 'processor'].includes(b.kind)),
+  },
   // Chapter 1
   { id: 'c1-splitter', text: 'Open Build and place a log splitter. A worker serves it from the dotted tile in front.', tool: 'build', when: (w) => w.chapter === 1, done: (w) => has(w, 'splitter') },
   { id: 'c1-truck', text: 'Open Logs and order a mixed load. It arrives on the road in a few seconds.', tool: 'logs', when: (w) => w.chapter === 1 && has(w, 'splitter'), done: (w) => w.stats.deliveries > 0 || w.trucks.length > 0 },

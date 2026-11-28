@@ -146,7 +146,9 @@ export class Renderer {
         if (!b) continue;
         const c = this.centerOf(b.x, b.y, 14);
         if (b.kind === 'grinder' && e.t === 'cycleDone') this.puff(c.x, c.y, '#a88a66', 10, 2.2);
-        if (b.kind === 'sawmill' && e.t === 'cycleStart') this.puff(c.x, c.y, '#e9d3a8', 6, 1.2);
+        if ((b.kind === 'sawmill' || b.kind === 'gangsaw') && e.t === 'cycleStart') this.puff(c.x, c.y, '#e9d3a8', 6, 1.2);
+        if (b.kind === 'processor' && e.t === 'cycleDone') this.puff(c.x, c.y, '#d9b98a', 4, 0.9);
+        if (b.kind === 'kiln' && e.t === 'cycleStart') this.puff(c.x, c.y - 24, '#cfcfcf', 8, 1.4);
         if (b.kind === 'splitter' && e.t === 'cycleDone') this.puff(c.x, c.y, '#d9b98a', 5, 1);
         if (b.kind === 'press' && e.t === 'cycleDone') this.puff(c.x, c.y - 10, '#d8d8d8', 6, 1.5);
       }

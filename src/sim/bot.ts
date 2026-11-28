@@ -39,7 +39,8 @@ export function botAct(w: World) {
     if (c.state !== 'offered') continue;
     const makes = (c.item === 'firewood' && has('splitter')) || (c.item === 'board' && (has('sawmill') || w.chapter === 2)) ||
       (c.item === 'mulch' && has('grinder')) || (c.item === 'pellets' && has('press')) || (c.item === 'bench' && has('bench'));
-    if (makes && c.qty <= 12) run({ t: 'accept', id: c.id });
+    // contracts grow with the business; take ones sized to a day or two of output
+    if (makes && c.item !== 'pellets' && c.qty <= 12 * Math.max(1, w.chapter - 1)) run({ t: 'accept', id: c.id });
   }
   // logs
   const sawing = has('sawmill') > 0;

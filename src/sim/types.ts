@@ -2,6 +2,8 @@ import type { BufferRole, BuildingKind, FeedMode, ItemId, SellableId, StallCause
 
 // The whole world snapshot is plain JSON: no Maps, no classes, no functions.
 export type Counts = Partial<Record<ItemId, number>>;
+/** 'alternate' orders mixed and premium loads in turn, so firewood and lumber lines both get the grade they need. */
+export type StandingGrade = 'mixed' | 'premium' | 'alternate';
 
 export interface Buffer {
   id: string;
@@ -182,7 +184,7 @@ export interface World {
   salvageDay: number; // last day a salvage load was used
   vans: Record<string, Van>; // one van route per shipping dock (schema 3)
   pickup: { arriveTick: number } | null;
-  standing: { enabled: boolean; grade: 'mixed' | 'premium'; threshold: number };
+  standing: { enabled: boolean; grade: StandingGrade; threshold: number; flip?: boolean };
   policies: Record<SellableId, Policy>;
   market: Market;
   contracts: Contract[];
@@ -238,7 +240,7 @@ export type Command =
   | { t: 'upgrade'; id: UpgradeId }
   | { t: 'stationUpgrade'; id: string; upgrade: StationUpgradeId }
   | { t: 'pickup' }
-  | { t: 'standing'; enabled: boolean; grade?: 'mixed' | 'premium'; threshold?: number };
+  | { t: 'standing'; enabled: boolean; grade?: StandingGrade; threshold?: number };
 
 export type Result = { ok: true } | { ok: false; reason: string };
 

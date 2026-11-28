@@ -1,4 +1,6 @@
 import type { Command, World } from './types';
+import { SELLABLE } from './content';
+import { actual, expected } from './market';
 import { SCHEMA, createWorld, type Scenario } from './world';
 import { issue, step } from './tick';
 
@@ -24,6 +26,18 @@ export const migrations: Record<number, (w: any) => any> = {
   3: (w) => ({ ...w, shareCounts: {} }),
   // 4 -> 5: conveyors
   4: (w) => ({ ...w, belts: {}, beltTile: new Array(w.w * w.h).fill(0) }),
+  // 5 -> 6: advanced products (kiln-dried boards, dining tables) need a policy and today's market
+  5: (w) => {
+    for (const item of SELLABLE) {
+      w.policies[item] ??= { mode: 'sell', floor: 0 };
+      if (!w.market.today[item]) {
+        w.market.today[item] = actual(w.seed, w.market.day, item);
+        w.market.soldToday[item] = 0;
+        w.market.forecast.forEach((f: Record<string, unknown>, k: number) => { f[item] = expected(w.seed, w.market.day + k + 1, item); });
+      }
+    }
+    return w;
+  },
 };
 
 export function deserialize(text: string): World {

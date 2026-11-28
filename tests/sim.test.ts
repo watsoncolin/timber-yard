@@ -15,7 +15,7 @@ describe('starter flow', () => {
     expect(w.stats.sold.firewood).toBe(12);
     // all sales recorded once
     const sales = w.ledger.filter((l) => l.kind === 'sale').reduce((s, l) => s + l.amount, 0);
-    expect(sales).toBe(10 * 1000 + 2 * 300); // 10 at the day-1 $10 spot, then wholesale $3
+    expect(sales).toBe(10 * 1000 + 850 + 800); // 10 at the day-1 $10 spot, then sliding: 85%, then 4% lower
   });
 });
 

@@ -1,6 +1,6 @@
 import {
   BUILDINGS, BUILD_ORDER, ITEMS, MAX_ACTIVE_CONTRACTS, PICKUP_COST, SELLABLE, STATION_UPGRADES, STATION_UPGRADE_MIN_CYCLES,
-  TPS, TRUCKS, UPGRADES, WAGE_PER_DAY, buf, buyerName, canHire, canOrder, canPickup, canRemove, canRotate,
+  TPS, TRUCKS, UPGRADES, wageFor, payrollFor, saturationFloor, buf, buyerName, canHire, canOrder, canPickup, canRemove, canRotate,
   canStationUpgrade, canUpgrade, canUndo, BELT_TILE_COST, beltsOf, describeBelt, canFire, canMove, MOVE_COST, UNDO_TICKS, chapterDef, chapterUnlocked, day, diagnose, hireCost, landCost, milestoneProgress,
   money, nextPayroll, quoteFor, seasonOf, spotPrice, ticksToDayEnd, topStall, total, unlockedProducts, utilShare,
   DAY_TICKS, CHAPTERS, canPlace, get, type StallCause, BOTTLENECK_CHOICES, type Building, type Command, type ItemId, type Result, type SellableId,
@@ -228,7 +228,7 @@ export class UI {
     else {
       s += `<div class="card"><div class="row"><span>Reorder when logs on hand ≤ <b class="num">${w.standing.threshold}</b></span>
         <span><button class="btn ghost" data-act="thr:-1">−</button> <button class="btn ghost" data-act="thr:1">+</button></span></div>
-        <div class="row" style="margin-top:6px"><select data-chg="sgrade"><option value="mixed" ${w.standing.grade === 'mixed' ? 'selected' : ''}>Mixed load</option><option value="premium" ${w.standing.grade === 'premium' ? 'selected' : ''}>Premium straight</option></select>
+        <div class="row" style="margin-top:6px"><select data-chg="sgrade"><option value="mixed" ${w.standing.grade === 'mixed' ? 'selected' : ''}>Mixed load</option><option value="premium" ${w.standing.grade === 'premium' ? 'selected' : ''}>Premium straight</option><option value="alternate" ${w.standing.grade === 'alternate' ? 'selected' : ''}>Alternate mixed / premium</option></select>
         <button class="btn ${w.standing.enabled ? 'on' : 'ghost'}" data-act="standing">${w.standing.enabled ? 'On' : 'Off'}</button></div>
         <div class="meta" style="margin-top:6px">Keeps ${money(nextPayroll(w))} for payroll. On hand now: ${logsOnHand(w)}.</div></div>`;
     }
@@ -241,7 +241,9 @@ export class UI {
   }
 
   private crew(w: World) {
-    let s = `<div class="kv"><span>Workers</span><span>${w.workers.length}</span><span>Wages</span><span>${money(WAGE_PER_DAY)}/worker/day</span><span>Next payroll</span><span>${money(nextPayroll(w))} in ${secs(ticksToDayEnd(w))}</span></div>`;
+    const n = w.workers.length;
+    let s = `<div class="kv"><span>Workers</span><span>${n}</span><span>Wage</span><span>${money(wageFor(n))}/worker/day</span><span>Next payroll</span><span>${money(nextPayroll(w))} in ${secs(ticksToDayEnd(w))}</span></div>
+      <div class="meta" style="margin-top:4px">Every worker beyond 3 adds $1/day to everyone's wage. Another hire takes payroll to ${money(payrollFor(n + 1))}/day.</div>`;
     s += `<div class="btns">${btn(`Hire · ${money(hireCost(w.workers.length))}`, 'hire', canHire(w))}</div>`;
     s += '<h3>Crew (last ~2 min)</h3>';
     for (const wk of w.workers) {
@@ -289,10 +291,10 @@ export class UI {
       const left = Math.max(0, t.demand - w.market.soldToday[p]);
       const fc = w.market.forecast.map((f) => f[p]);
       s += `<tr><td>${cap(ITEMS[p].plural)}${t.event ? `<span class="ev">${esc(t.event)}</span>` : ''}</td>
-        <td>${money(sp.price)}${sp.wholesale ? '<span class="ev">wholesale</span>' : ''}</td><td>${left}</td>
+        <td>${money(sp.price)}${sp.wholesale ? `<span class="ev">saturated · floor ${money(saturationFloor(p))}</span>` : ''}</td><td>${left}</td>
         ${fc.map((f, i) => { const prev = i === 0 ? t.price : fc[i - 1].price; return `<td class="${f.price > prev ? 'up' : f.price < prev ? 'down' : ''}">${money(f.price)}${f.event ? `<span class="ev">${esc(f.event)}</span>` : ''}</td>`; }).join('')}</tr>`;
     }
-    s += '</tbody></table><div class="meta" style="margin-top:4px">Forecasts are expectations. Actual prices can differ by about 5%.</div>';
+    s += '</tbody></table><div class="meta" style="margin-top:4px">“Left” is today\'s demand at full price. It grows with each chapter and with trusted buyers. Past it, each unit sells a little lower, down to a floor. Forecasts can differ by about 5%.</div>';
     s += '<h3>Sales policy</h3>';
     for (const p of products) {
       const pol = w.policies[p];
@@ -404,7 +406,7 @@ export class UI {
       return `<button class="close" data-act="desel" aria-label="Close">×</button><h2>${esc(wk.name)}</h2>
         <div class="status ${wk.blockedReason ? 'bad' : wk.job ? 'ok' : 'info'}"><b>${esc(describeWorker(w, wk))}</b>${wk.blockedReason ? `<span>${esc(wk.blockedReason)}</span>` : ''}</div>
         <h3>Last ~2 min</h3>${utilBar(utilShare(wk.util), WORKER_UTIL)}${legend(WORKER_UTIL)}
-        <h3>Employment</h3>${wk.leaving ? '<div class="meta">Leaving after this haul. Wages stop when they go.</div>' : `<div class="meta">Wages ${money(WAGE_PER_DAY)}/day. Letting someone go is free; they finish what they're carrying first.</div><div class="btns">${btn('Let go', `fire:${wk.id}`, canFire(w, wk.id), 'ghost')}</div>`}`;
+        <h3>Employment</h3>${wk.leaving ? '<div class="meta">Leaving after this haul. Wages stop when they go.</div>' : `<div class="meta">Wages ${money(wageFor(w.workers.length))}/day. Letting someone go is free; they finish what they're carrying first.</div><div class="btns">${btn('Let go', `fire:${wk.id}`, canFire(w, wk.id), 'ghost')}</div>`}`;
     }
     const b = w.buildings[sel.id];
     if (!b) return '';
@@ -531,7 +533,7 @@ export class UI {
     if (a === 'floor') g.issue({ t: 'policy', item: b as SellableId, mode: 'floor', floor: Math.round(Number(el.value) * 100) });
     if (a === 'feed') g.issue({ t: 'feed', id: b, feed: el.value as FeedMode });
     if (a === 'share') g.issue({ t: 'recipeShare', item: b as SellableId, share: Number(el.value) });
-    if (a === 'sgrade') g.issue({ t: 'standing', enabled: g.w.standing.enabled, grade: el.value as 'mixed' });
+    if (a === 'sgrade') g.issue({ t: 'standing', enabled: g.w.standing.enabled, grade: el.value as 'mixed' | 'premium' | 'alternate' });
     el.blur();
     this.cache.clear();
     this.update();

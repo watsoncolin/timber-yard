@@ -1,4 +1,4 @@
-import { BUILDINGS, ITEMS, type ItemId, type SellableId } from './content';
+import { BUILDINGS, ITEMS, SAW_KINDS, type ItemId, type SellableId } from './content';
 import type { Buffer, Building, World } from './types';
 import { buf, findKind, get } from './world';
 import { spotPrice } from './market';
@@ -40,8 +40,7 @@ export function shareTurn(w: World, item: SellableId): 'recipe' | 'contract' {
  */
 export function inputAccepts(w: World, b: Building, item: ItemId, committed = false): boolean {
   const def = BUILDINGS[b.kind];
-  const ib = def.buffers.find((d) => d.key === 'in');
-  if (!ib || !ib.accepts.includes(item)) return false;
+  if (!def.buffers.some((d) => d.role === 'input' && d.accepts.includes(item))) return false;
   if (b.kind === 'grinder') {
     if (b.feed === 'offcuts' && item !== 'offcut') return false;
     if (b.feed === 'logs' && item !== 'crooked_log') return false;
@@ -108,8 +107,8 @@ export function logConsumers(w: World) {
   let saws = 0, others = 0;
   for (const b of Object.values(w.buildings)) {
     if (b.removing || b.paused) continue;
-    if (b.kind === 'sawmill') saws++;
-    else if (b.kind === 'splitter' || (b.kind === 'grinder' && b.feed !== 'offcuts')) others++;
+    if (SAW_KINDS.includes(b.kind)) saws++;
+    else if (b.kind === 'splitter' || b.kind === 'processor' || (b.kind === 'grinder' && b.feed !== 'offcuts')) others++;
   }
   return { saws, others };
 }

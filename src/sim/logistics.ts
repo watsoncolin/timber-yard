@@ -1,4 +1,4 @@
-import { CONTRACT_PARTIAL_RATE, DAY_TICKS, ITEMS, SELLABLE, TRUCKS, UNLOAD_TICKS_PER_LOG, WAGE_PER_DAY, sec } from './content';
+import { CONTRACT_PARTIAL_RATE, DAY_TICKS, ITEMS, SELLABLE, TRUCKS, UNLOAD_TICKS_PER_LOG, payrollFor, SAW_KINDS, sec } from './content';
 import type { Buffer, Building, Contract, Fx, Van, World } from './types';
 import { add, available, buf, day, findKind, get, ledger, log, makeQuote, serviceTile, space, today, vanIntervalOf } from './world';
 import { buyerName, offerContracts, rollMarket, spotPrice } from './market';
@@ -144,7 +144,7 @@ export function stepPickup(w: World) {
   if (!w.pickup || w.tick < w.pickup.arriveTick) return;
   let n = 0;
   for (const b of Object.values(w.buildings)) {
-    const key = b.kind === 'scrapbay' ? 'store' : b.kind === 'sawmill' ? 'waste' : null;
+    const key = b.kind === 'scrapbay' ? 'store' : SAW_KINDS.includes(b.kind) ? 'waste' : null;
     if (!key) continue;
     const x = buf(w, b, key)!;
     const k = available(x, 'offcut'); // only eligible, unclaimed material
@@ -160,15 +160,19 @@ export function stepPickup(w: World) {
 export function stepStanding(w: World) {
   if (!w.standing.enabled || !w.upgrades.includes('standing') || w.tick % 20 !== 0) return;
   if (logsOnHand(w) > w.standing.threshold) return;
-  const q = w.quotes[w.standing.grade];
+  const grade = w.standing.grade === 'alternate' ? (w.standing.flip ? 'premium' : 'mixed') : w.standing.grade;
+  const q = w.quotes[grade];
   if (!pickPad(w, q.straight + q.crooked)) return;
   const reserve = nextPayroll(w);
   if (w.cash - q.price < reserve) return;
-  const r = orderTruck(w, w.standing.grade, true);
-  if (r.ok) log(w, 'order', `Standing order placed: ${TRUCKS[w.standing.grade].name} for ${money(q.price)}.`);
+  const r = orderTruck(w, grade, true);
+  if (r.ok) {
+    if (w.standing.grade === 'alternate') w.standing.flip = !w.standing.flip;
+    log(w, 'order', `Standing order placed: ${TRUCKS[grade].name} for ${money(q.price)}.`);
+  }
 }
 
-export const nextPayroll = (w: World) => w.workers.length * WAGE_PER_DAY;
+export const nextPayroll = (w: World) => payrollFor(w.workers.length);
 
 /** Documented boundary order: contract deadlines, payroll, market roll, new offers, chapter check. */
 export function dayBoundary(w: World, fx?: Fx[]) {

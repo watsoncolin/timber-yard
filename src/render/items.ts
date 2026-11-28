@@ -10,6 +10,8 @@ export const ITEM_COLORS: Record<ItemId, string> = {
   mulch: '#5a3b22',
   pellets: '#e8e4d8',
   bench: '#a8703e',
+  dried_board: '#c48a4a',
+  table: '#7a4a28',
 };
 
 type Dir = [number, number];
@@ -74,7 +76,8 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: ItemId, p: [number
       ctx.stroke();
       return;
     }
-    case 'board': {
+    case 'board':
+    case 'dried_board': {
       const L = 10 * s, wd = 3 * s;
       const nx = -ay, ny = ax * 0.5;
       const pts: [number, number][] = [
@@ -99,6 +102,11 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: ItemId, p: [number
       ctx.moveTo(x - ax * L * 0.7, y - ay * L * 0.7);
       ctx.lineTo(x + ax * L * 0.5, y + ay * L * 0.5);
       ctx.stroke();
+      if (item === 'dried_board') {
+        // kiln stamp: a dark band reads as "treated" at a glance
+        ctx.fillStyle = '#4a2c14';
+        ctx.fillRect(x - 1.2 * s, y - 1.6 * s, 2.4 * s, 2 * s);
+      }
       return;
     }
     case 'offcut': {
@@ -130,6 +138,22 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: ItemId, p: [number
       ctx.fill();
       ctx.fillStyle = item === 'mulch' ? '#7fa34a' : '#3d6fb0';
       ctx.fillRect(x - w + 1, y - h * 0.62, w * 2 - 3, 2 * s);
+      return;
+    }
+    case 'table': {
+      const L = 9 * s, D = 4 * s;
+      const nx = -ay, ny = ax * 0.5;
+      ctx.strokeStyle = shade(c, -0.35);
+      ctx.lineWidth = 1.5 * s;
+      for (const [a, b] of [[-0.8, -1], [0.8, -1], [-0.8, 1], [0.8, 1]]) {
+        const px = x + ax * L * a + nx * D * b, py = y + ay * L * a + ny * D * b;
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py - 7 * s); ctx.stroke();
+      }
+      const top = (k: number): [number, number][] => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [x + ax * L * a + nx * D * b, y + ay * L * a + ny * D * b - 7 * s - k] as [number, number]);
+      ctx.fillStyle = shade(c, -0.2);
+      ctx.beginPath(); top(0).forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = c;
+      ctx.beginPath(); top(1.6 * s).forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); ctx.fill();
       return;
     }
     case 'bench': {
@@ -180,6 +204,8 @@ const STACKS: Record<ItemId, StackShape> = {
   mulch: { cols: 2, rows: 2, du: 0.12, dv: 0.11, dz: 5 },
   pellets: { cols: 2, rows: 2, du: 0.12, dv: 0.11, dz: 5 },
   bench: { cols: 1, rows: 2, du: 0.3, dv: 0.16, dz: 0 },
+  dried_board: { cols: 1, rows: 2, du: 0.3, dv: 0.1, dz: 1.8 },
+  table: { cols: 1, rows: 1, du: 0.3, dv: 0.2, dz: 0 },
 };
 
 /** Draw n units of a mixed stack at canonical (u, v) on a frame. Long items lie along canonical u. */

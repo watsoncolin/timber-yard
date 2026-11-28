@@ -1,6 +1,6 @@
-import { BUILDINGS, CHUTE_INTERVAL, type ItemId, type RecipeDef } from './content';
+import { BUILDINGS, CHUTE_INTERVAL, SAW_KINDS, type ItemId, type RecipeDef } from './content';
 import type { Building, Fx, World } from './types';
-import { add, available, buf, DIRS, buildingAt, findKind, space, total, log, ledger } from './world';
+import { add, available, buf, DIRS, buildingAt, space, total, log, ledger } from './world';
 import { inputAccepts } from './rules';
 import { removeBelt } from './belts';
 
@@ -9,14 +9,19 @@ export function cycleTicks(b: Building, r: RecipeDef) {
 }
 
 /** First recipe whose inputs are present and allowed by the feed mode. */
+/** The input bin that holds this item (a kiln keeps boards and fuel in separate bins so one can't crowd out the other). */
+export function inputBuf(w: World, b: Building, item: ItemId) {
+  const d = BUILDINGS[b.kind].buffers.find((x) => x.role === 'input' && x.accepts.includes(item));
+  return d ? buf(w, b, d.key) : null;
+}
+
 export function readyRecipe(w: World, b: Building): RecipeDef | null {
   const def = BUILDINGS[b.kind];
-  const ib = buf(w, b, 'in');
-  if (!ib) return null;
   for (const r of def.recipes) {
     let ok = true;
     for (const [item, n] of Object.entries(r.inputs) as [ItemId, number][]) {
-      if (available(ib, item) < n) { ok = false; break; }
+      const ib = inputBuf(w, b, item);
+      if (!ib || available(ib, item) < n) { ok = false; break; }
       if (b.kind === 'grinder' && !grinderMayUse(b, item)) { ok = false; break; }
     }
     if (ok) return r;
@@ -47,7 +52,7 @@ export function stepMachines(w: World, fx?: Fx[]) {
           add(ob.stock, o.item, o.qty);
           add(w.stats.produced, o.item, o.qty);
         }
-        if (b.kind === 'sawmill') w.stats.sawCycles++;
+        if (SAW_KINDS.includes(b.kind)) w.stats.sawCycles++;
         b.cycles++;
         b.cycle = null;
         fx?.push({ t: 'cycleDone', building: b.id });
@@ -81,10 +86,9 @@ function tryStart(w: World, b: Building, fx?: Fx[]) {
   }
   if (wasteShort) { b.status = 'waste_blocked'; return; }
   if (outShort) { b.status = 'output_blocked'; return; }
-  const ib = buf(w, b, 'in')!;
   const consumed: Partial<Record<ItemId, number>> = {};
   for (const [item, n] of Object.entries(r.inputs) as [ItemId, number][]) {
-    add(ib.stock, item, -n);
+    add(inputBuf(w, b, item)!.stock, item, -n);
     add(w.stats.consumed, item, n);
     consumed[item] = n;
   }
@@ -99,7 +103,7 @@ function tryStart(w: World, b: Building, fx?: Fx[]) {
 /** Offcut chute: a saw passes unclaimed offcuts to an adjacent accepting station without a worker. */
 export function stepChutes(w: World, fx?: Fx[]) {
   if (!w.upgrades.includes('chute') || w.tick % CHUTE_INTERVAL !== 0) return;
-  for (const saw of findKind(w, 'sawmill')) {
+  for (const saw of Object.values(w.buildings).filter((b) => SAW_KINDS.includes(b.kind))) {
     const waste = buf(w, saw, 'waste')!;
     if (available(waste, 'offcut') <= 0) continue;
     const targets = chuteTargets(w, saw);
@@ -117,7 +121,7 @@ export function chuteTargets(w: World, saw: Building) {
     const nb = buildingAt(w, saw.x + dx, saw.y + dy);
     if (!nb || nb.removing) continue;
     let tb = null;
-    if ((nb.kind === 'grinder' || nb.kind === 'press') && !nb.paused && inputAccepts(w, nb, 'offcut')) tb = buf(w, nb, 'in');
+    if ((nb.kind === 'grinder' || nb.kind === 'press' || nb.kind === 'kiln') && !nb.paused && inputAccepts(w, nb, 'offcut')) tb = inputBuf(w, nb, 'offcut');
     else if (nb.kind === 'scrapbay') tb = buf(w, nb, 'store');
     if (!tb || space(tb) <= 0) continue;
     const rank = (nb.priority ? 0 : 10) + (nb.kind === 'scrapbay' ? 5 : 0);

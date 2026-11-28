@@ -1,4 +1,4 @@
-import { HANDLE_TICKS, ITEMS, LOGS, TPS, WORKER_SPEED, type ItemId, type SellableId } from './content';
+import { HANDLE_TICKS, ITEMS, LOGS, SAW_KINDS, TPS, WORKER_SPEED, type ItemId, type SellableId } from './content';
 import type { Buffer, Fx, Worker, World } from './types';
 import { available, add, newId, serviceTile, space, total } from './world';
 import { distance, pathTo } from './path';
@@ -18,12 +18,16 @@ function bufTile(w: World, b: Buffer): [number, number] {
 /** Items a source offers right now. Without a sorter, workers grab whatever is on top of the pile. */
 function offeredItems(w: World, src: Buffer): ItemId[] {
   const items = (Object.keys(src.stock) as ItemId[]).filter((i) => available(src, i) > 0);
-  if (src.role === 'receiving' && !w.upgrades.includes('sorter') && items.length > 1) {
-    // deterministic "top of pile": the more plentiful grade, straight on ties
-    const s = available(src, 'straight_log'), c = available(src, 'crooked_log');
-    return [s >= c ? 'straight_log' : 'crooked_log'];
-  }
   return items.sort();
+}
+
+/** Without a sorter, workers grab the grade on top of the pile (the more plentiful one); digging past it costs time. */
+function buriedPenalty(w: World, src: Buffer, item: ItemId): number {
+  if (src.role !== 'receiving' || w.upgrades.includes('sorter')) return 0;
+  const s = available(src, 'straight_log'), c = available(src, 'crooked_log');
+  if (!s || !c) return 0;
+  const top: ItemId = s >= c ? 'straight_log' : 'crooked_log';
+  return item === top ? 0 : 250;
 }
 
 export interface Candidate { src: Buffer; dst: Buffer; item: ItemId; qty: number; score: number; dist: number }
@@ -38,6 +42,7 @@ export function bestJobFor(w: World, wk: Worker): Candidate | null {
   const sources = buffers.filter((b) => isSource(w, b) && total(b.stock) > 0);
   const dests = buffers.filter((b) => space(b) > 0);
   const sorter = w.upgrades.includes('sorter');
+  const returns = w.upgrades.includes('returns');
   const lc = sorter ? logConsumers(w) : null;
   let best: Candidate | null = null;
   for (const src of sources) {
@@ -61,8 +66,8 @@ export function bestJobFor(w: World, wk: Worker): Candidate | null {
           score = 300 + 300 * (1 - fill);
           if (db.kind === 'grinder' && item === 'crooked_log' && db.feed === 'both') score -= 100;
           if (lc && LOGS.includes(item)) {
-            if (item === 'straight_log' && db.kind !== 'sawmill' && lc.saws > 0) score -= 600;
-            if (item === 'crooked_log' && db.kind === 'sawmill' && lc.others > 0) score -= 600;
+            if (item === 'straight_log' && !SAW_KINDS.includes(db.kind) && lc.saws > 0) score -= 600;
+            if (item === 'crooked_log' && SAW_KINDS.includes(db.kind) && lc.others > 0) score -= 600;
           }
         } else if (dst.role === 'shipping') {
           // contract shipments jump the queue, except on the recipes' turn of a shared split
@@ -77,6 +82,9 @@ export function bestJobFor(w: World, wk: Worker): Candidate | null {
         if (sb.removing) score += 200;
         if (sb.priority || db.priority) score += 400;
         score += age;
+        score -= buriedPenalty(w, src, item);
+        // walking to a pickup is wasted time; with return loads, crews strongly prefer loads where they stand
+        if (returns) score += toSrc <= 1 ? 220 : -toSrc * 18;
         score -= (toSrc + leg) * 12;
         let qty = Math.min(avail, space(dst), carryCap(w, dst));
         if (dst.role === 'shipping') {

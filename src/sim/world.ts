@@ -6,7 +6,7 @@ import type { Buffer, Building, Counts, DayStats, LedgerEntry, LogEvent, TruckQu
 import { mixSeed, rand, randInt } from './rng';
 import { addContract, rollMarket } from './market';
 
-export const SCHEMA = 5;
+export const SCHEMA = 6;
 
 export const DIRS: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]];
 

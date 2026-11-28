@@ -1,7 +1,7 @@
 // Conveyors: a belt links one station's outputs to another station's inputs along a path of tiles.
 // Loading an item takes it from the source and reserves space at the destination in the same step,
 // so a belt follows the same ownership rules as a worker carrying cargo.
-import { BELT_FEED_TICKS, BELT_SPACING, BELT_SPEED, BELT_TILE_COST, BUILDINGS, ITEMS, LOGS, type ItemId } from './content';
+import { BELT_FEED_TICKS, BELT_SPACING, BELT_SPEED, BELT_TILE_COST, BUILDINGS, ITEMS, LOGS, SAW_KINDS, type ItemId } from './content';
 import type { Belt, Buffer, Building, Fx, Result, World } from './types';
 import { add, available, DIRS, idx, inMap, isOwned, ledger, log, newId, space } from './world';
 import { flowAllowed, logConsumers } from './rules';
@@ -113,8 +113,8 @@ function nextLoad(w: World, b: Belt): { from: Buffer; to: Buffer; item: ItemId }
       if (available(f.from, item) <= 0 || !flowAllowed(w, f.from, f.to, item)) continue;
       let score = available(f.from, item);
       if (lc && LOGS.includes(item)) {
-        if (item === 'straight_log' && dst.kind !== 'sawmill' && lc.saws > 0) score -= 1000;
-        if (item === 'crooked_log' && dst.kind === 'sawmill' && lc.others > 0) score -= 1000;
+        if (item === 'straight_log' && !SAW_KINDS.includes(dst.kind) && lc.saws > 0) score -= 1000;
+        if (item === 'crooked_log' && SAW_KINDS.includes(dst.kind) && lc.others > 0) score -= 1000;
       }
       if (!best || score > best.score) best = { from: f.from, to: f.to, item, score };
     }
