@@ -8,6 +8,7 @@ import {
 } from '../sim';
 import { KIND_COLORS } from '../render/buildings';
 import { activeHint } from './coach';
+import { morph } from './morph';
 
 export type Tool = 'build' | 'land' | 'logs' | 'crew' | 'upgrades' | 'market' | 'goals';
 
@@ -72,17 +73,24 @@ export class UI {
     for (const el of Object.values(this.els)) el.addEventListener('click', (e) => this.onClick(e));
     this.els.drawer.addEventListener('change', (e) => this.onChange(e));
     this.els.insp.addEventListener('change', (e) => this.onChange(e));
+    window.addEventListener('pointerdown', (e) => { this.pressed = e.target as Element; }, true);
+    // release after the click event has been dispatched
+    const release = () => setTimeout(() => { this.pressed = null; }, 0);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
   }
 
   private set(el: HTMLElement, html: string) {
     if (this.cache.get(el) === html) return;
-    // don't clobber a field the player is typing in
-    // Don't replace a form control the player is using: an open <select> would close, a typed value would be lost.
+    // Hold updates while a press is in progress inside this panel, so the click lands on the same node.
+    if (this.pressed && el.contains(this.pressed)) return;
+    // An open <select> would close, and a typed value would be lost.
     const a = document.activeElement;
     if (el.contains(a) && (a instanceof HTMLInputElement || a instanceof HTMLSelectElement || a instanceof HTMLTextAreaElement)) return;
     this.cache.set(el, html);
-    el.innerHTML = html;
+    morph(el, html); // patch in place: buttons keep their identity across live updates
   }
+  private pressed: Element | null = null;
 
   update() {
     const g = this.g, w = g.w;
