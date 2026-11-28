@@ -116,7 +116,7 @@ export function cancelBeforePickup(w: World, wk: Worker) {
 export function dispatchIdle(w: World) {
   if (w.tick % 5 !== 0) return;
   for (const wk of w.workers) {
-    if (wk.job || wk.cargo || wk.handle > 0) continue;
+    if (wk.job || wk.cargo || wk.handle > 0 || wk.leaving) continue;
     const c = bestJobFor(w, wk);
     if (c) assign(w, wk, c);
   }

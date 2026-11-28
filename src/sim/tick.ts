@@ -19,6 +19,8 @@ export function step(w: World, fx?: Fx[]) {
   stepMachines(w, fx);
   stepChutes(w, fx);
   stepWorkers(w, fx);
+  // workers who were let go leave once their hands are empty
+  if (w.workers.some((k) => k.leaving)) w.workers = w.workers.filter((k) => !(k.leaving && !k.job && !k.cargo && k.handle === 0));
   dispatchIdle(w);
   updateWaitAges(w);
   stepVan(w, fx);

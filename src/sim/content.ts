@@ -199,6 +199,11 @@ export const HANDLE_TICKS = sec(0.4);
 export const WORKER_NAMES = ['Ada', 'Bo', 'Cass', 'Dev', 'Eli', 'Fen', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kit', 'Lou', 'Mo', 'Ned', 'Oz', 'Pip'];
 
 // ---------- Land ----------
+/** A freshly placed, untouched station can be undone for a full refund within this window. */
+export const UNDO_TICKS = sec(10);
+/** Moving a station with a crane: flat fee. Its stock and reservations move with it. */
+export const MOVE_COST = $(5);
+
 export const MAP_W = 14;
 export const MAP_H = 10;
 export const landCost = (tilesBought: number) => $(14 + 2 * tilesBought);

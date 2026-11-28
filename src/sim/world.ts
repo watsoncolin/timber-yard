@@ -71,7 +71,7 @@ export function addBuilding(w: World, kind: BuildingKind, x: number, y: number, 
   const id = newId(w, 'b');
   const b: Building = {
     id, kind, x, y, rot, buffers: {}, cycle: null, cycles: 0, status: 'idle', paused: false, priority: false,
-    removing: false, feed: def.feedModes ? def.feedModes[0] : 'both', upgrades: [], cost, util: newUtil(),
+    removing: false, feed: def.feedModes ? def.feedModes[0] : 'both', upgrades: [], cost, util: newUtil(), placedTick: w.tick,
   };
   for (const bd of def.buffers) {
     const bid = newId(w, 'u');

@@ -1,7 +1,7 @@
 import {
   BUILDINGS, BUILD_ORDER, ITEMS, MAX_ACTIVE_CONTRACTS, PICKUP_COST, SELLABLE, STATION_UPGRADES, STATION_UPGRADE_MIN_CYCLES,
   TPS, TRUCKS, UPGRADES, WAGE_PER_DAY, buf, buyerName, canHire, canOrder, canPickup, canRemove, canRotate,
-  canStationUpgrade, canUpgrade, chapterDef, chapterUnlocked, day, diagnose, hireCost, landCost, milestoneProgress,
+  canStationUpgrade, canUpgrade, canUndo, canFire, canMove, MOVE_COST, UNDO_TICKS, chapterDef, chapterUnlocked, day, diagnose, hireCost, landCost, milestoneProgress,
   money, nextPayroll, quoteFor, seasonOf, spotPrice, ticksToDayEnd, topStall, total, unlockedProducts, utilShare,
   DAY_TICKS, CHAPTERS, canPlace, get, type Building, type Command, type ItemId, type Result, type SellableId,
   type StationUpgradeId, type UpgradeId, type World, type FeedMode, pads, logsOnHand, dayTick, isFixedDock, DOCK_KINDS,
@@ -28,6 +28,8 @@ export interface Game {
   setSpeed(s: number): void;
   togglePause(): void;
   startBuild(kind: string): void;
+  startMove(id: string): void;
+  moveId: string | null;
   select(s: Game['selected']): void;
   menu(): void;
   centerOn(x: number, y: number): void;
@@ -235,8 +237,10 @@ export class UI {
     s += '<h3>Crew (last ~2 min)</h3>';
     for (const wk of w.workers) {
       const u = utilShare(wk.util);
-      s += `<div class="card" data-act="selw:${wk.id}" style="cursor:pointer"><div class="row"><span class="title">${esc(wk.name)}</span><span class="meta">${esc(describeWorker(w, wk))}</span></div>
-        ${utilBar(u, WORKER_UTIL)}</div>`;
+      const fr = canFire(w, wk.id);
+      s += `<div class="card"><div class="row"><button class="linkish" data-act="selw:${wk.id}">${esc(wk.name)}</button><span class="meta">${esc(describeWorker(w, wk))}</span></div>
+        ${utilBar(u, WORKER_UTIL)}
+        <div class="row" style="margin-top:6px"><span class="meta">${wk.leaving ? 'Leaving after this haul' : ''}</span>${wk.leaving ? '' : `<button class="btn ghost small" data-act="fire:${wk.id}" ${fr.ok ? '' : `disabled title="${esc((fr as { reason: string }).reason)}"`}>Let go</button>`}</div></div>`;
     }
     s += legend(WORKER_UTIL);
     return s;
@@ -364,7 +368,8 @@ export class UI {
       if (!wk) return '';
       return `<button class="close" data-act="desel" aria-label="Close">×</button><h2>${esc(wk.name)}</h2>
         <div class="status ${wk.blockedReason ? 'bad' : wk.job ? 'ok' : 'info'}"><b>${esc(describeWorker(w, wk))}</b>${wk.blockedReason ? `<span>${esc(wk.blockedReason)}</span>` : ''}</div>
-        <h3>Last ~2 min</h3>${utilBar(utilShare(wk.util), WORKER_UTIL)}${legend(WORKER_UTIL)}`;
+        <h3>Last ~2 min</h3>${utilBar(utilShare(wk.util), WORKER_UTIL)}${legend(WORKER_UTIL)}
+        <h3>Employment</h3>${wk.leaving ? '<div class="meta">Leaving after this haul. Wages stop when they go.</div>' : `<div class="meta">Wages ${money(WAGE_PER_DAY)}/day. Letting someone go is free; they finish what they're carrying first.</div><div class="btns">${btn('Let go', `fire:${wk.id}`, canFire(w, wk.id), 'ghost')}</div>`}`;
     }
     const b = w.buildings[sel.id];
     if (!b) return '';
@@ -395,10 +400,15 @@ export class UI {
       for (const p of unlockedProducts(w.chapter)) { const sp = spotPrice(w, p); s += `<span>${cap(ITEMS[p].plural)}</span><span>${money(sp.price)}${sp.wholesale ? ' (wholesale)' : ''}</span>`; }
       s += `</div><div class="btns">${btn('Market…', 'tool:market', true, 'ghost')}</div>`;
     }
+    if (def.buildable && !isFixedDock(b) && canUndo(w, b.id).ok) {
+      const left = UNDO_TICKS - (w.tick - (b.placedTick ?? 0));
+      s += `<div class="callout">Just placed. <b>Undo</b> for a full ${money(b.cost)} refund for ${secs(left)} more, until it's used. <span class="meta">⌘/Ctrl+Z</span><div class="btns">${btn('Undo placement', `undo:${b.id}`)}</div></div>`;
+    }
     if (def.buildable && !isFixedDock(b)) {
       s += '<h3>Controls</h3><div class="btns">';
       s += `<button class="btn ${b.priority ? 'on' : 'ghost'}" data-act="prio:${b.id}" title="Workers serve this station first">★ Priority</button>`;
       if (def.recipes.length) s += `<button class="btn ${b.paused ? 'on' : 'ghost'}" data-act="pause:${b.id}" title="P">❚❚ ${b.paused ? 'Paused' : 'Pause'}</button>`;
+      if (!b.removing) s += `<button class="btn ghost" data-act="move:${b.id}" title="Move with a crane for ${money(MOVE_COST)}. Stock and jobs move with it.">✥ Move · ${money(MOVE_COST)}</button>`;
       if (!DOCK_KINDS.includes(b.kind)) {
         const rr = canRotate(w, b.id);
         s += `<button class="btn ghost" data-act="rot:${b.id}" ${rr.ok ? '' : `disabled title="${esc((rr as { reason: string }).reason)}"`}>⟳ Rotate</button>`;
@@ -455,6 +465,9 @@ export class UI {
       case 'remove': run({ t: 'remove', id: b }); g.confirmRemove = null; break;
       case 'unremove': run({ t: 'cancelRemove', id: b }); break;
       case 'desel': g.select(null); break;
+      case 'fire': run({ t: 'fire', id: b }); break;
+      case 'undo': if (run({ t: 'undo', id: b }).ok) g.select(null); break;
+      case 'move': g.startMove(b); break;
       case 'selb': g.select({ kind: 'building', id: b }); { const bb = g.w.buildings[b]; if (bb) g.centerOn(bb.x + 0.5, bb.y + 0.5); } break;
       case 'dismiss': if (!g.w.coach.dismissed.includes(b)) g.w.coach.dismissed.push(b); break;
       case 'closereport': this.reportUntil = 0; break;
@@ -499,6 +512,12 @@ export function describeWorker(w: World, wk: World['workers'][number]): string {
   const what = `${j.qty} ${j.qty === 1 ? ITEMS[j.item].name : ITEMS[j.item].plural}`;
   if (wk.cargo) return `Carrying ${what} → ${name(j.dst)}`;
   return `Fetching ${what} from ${name(j.src)}`;
+}
+
+export function moveTip(w: World, id: string, x: number, y: number, rot: number) {
+  const b = w.buildings[id];
+  const r = canMove(w, id, x, y, rot);
+  return `<b>Move ${BUILDINGS[b.kind].name} · ${money(MOVE_COST)}</b>${r.ok ? '<span class="ok">Click or Enter to move · R rotates · Esc cancels</span>' : `<span class="bad">${esc(r.reason)}</span>`}`;
 }
 
 export function placementTip(w: World, kind: string, x: number, y: number, rot: number) {

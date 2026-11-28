@@ -41,6 +41,7 @@ open http://localhost:5173/?bench          # same yard in the browser; ty.fps() 
 - **Dispatcher order.** Clearing a full output comes first, then priority stations and contract shipments, then filling inputs (emptier inputs first), shipping, and storage. Waiting stock gains priority with age, and distance counts against a job. Carts take 2 matching units and pallets take 4 to the dock.
 - **Sales.** A van visits the dock every 12s and takes the price at dispatch. Contract units are allocated before spot sales. Floor-priced goods wait on the dock until the price meets the floor. Each product has a daily local demand cap, after which sales fall back to the wholesale price.
 - **Policies.** Each product is *Sell on arrival*, *Hold for recipes*, or *Sell at or above a floor*. An active contract overrides policy and keeps that product away from recipes.
+- **Move, undo, let go.** A station can be moved with a $5 crane fee. Its stock, running cycle and reservations move with it in one step, and workers re-route. For 10 seconds after placing, an untouched station can be undone for a full refund (⌘/Ctrl+Z). A worker who is let go finishes what they're carrying, then leaves. You always keep at least one worker.
 - **Removal.** A removed station is evacuated first: workers move its stock out (logs go back to the pile), running jobs finish, and the station is then removed for a 50% refund. Placement that would cut off any station's service tile is refused.
 - **Day boundary order.** Contract deadlines are checked first (a van that dispatched earlier in the same tick counts), then payroll, market roll, new offers, and the chapter check.
 - **Docks.** Extra log pads and loading docks can be built from chapter 2. Both need road frontage (the front row, facing the yard), so it pays to buy land along the road. Each pad unloads its own truck at the same time as the others, and new orders go to the pad with the most room. Each loading dock has its own van, offset half a route from the others. The starting pad and dock can't be removed. A built one is emptied before removal (logs go to another pad), and waits for any truck still headed to it.
@@ -67,7 +68,7 @@ open http://localhost:5173/?bench          # same yard in the browser; ty.fps() 
 
 ## Controls
 
-Space pauses. 1/2/3 set speed. B, L, T, H, U, M and G open the panels. The arrow keys move the plot cursor and Enter inspects or places. R rotates. P pauses the selected station. [ and ] cycle stations, and N jumps to the next stalled one. Esc cancels or opens the menu. The mouse wheel zooms toward the cursor and dragging pans.
+Space pauses. 1/2/3 set speed. B, L, T, H, U, M and G open the panels. The arrow keys move the plot cursor and Enter inspects or places. R rotates. ⌘/Ctrl+Z undoes the last placement. P pauses the selected station. [ and ] cycle stations, and N jumps to the next stalled one. Esc cancels or opens the menu. The mouse wheel zooms toward the cursor and dragging pans.
 
 ## Balance snapshot (fixture, `scripts/balance.ts 6`)
 

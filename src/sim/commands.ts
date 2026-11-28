@@ -1,13 +1,13 @@
 import {
   BUILDINGS, ITEMS, MAX_ACTIVE_CONTRACTS, PICKUP_COST, PICKUP_DELAY, STATION_UPGRADES, STATION_UPGRADE_MIN_CYCLES,
-  TRUCKS, UPGRADES, WAGE_PER_DAY, DOCK_KINDS, hireCost, landCost, type BuildingKind, type TruckGrade, type UpgradeId,
+  TRUCKS, UPGRADES, WAGE_PER_DAY, DOCK_KINDS, MOVE_COST, UNDO_TICKS, hireCost, landCost, type BuildingKind, type TruckGrade, type UpgradeId,
 } from './content';
 import type { Command, Result, World } from './types';
 import {
   addBuilding, addWorker, available, buf, buildingAt, day, DIRS, findKind, idx, inMap, isOwned, isWalkable,
   ledger, log, makeQuote, newId, quoteFor, serviceTile, total, get, isFixedDock,
 } from './world';
-import { distanceField } from './path';
+import { distanceField, pathTo } from './path';
 import { buyerName } from './market';
 import { money, pickPad, maxPadSpace, pads } from './logistics';
 import { milestoneProgress } from './campaign';
@@ -22,9 +22,12 @@ export function canAfford(w: World, cost: number): Result {
 }
 
 /** All service tiles and worker positions must remain connected to the receiving pad. */
-function connectivityOk(w: World, blockX: number, blockY: number, extraService?: [number, number]): Result {
+function connectivityOk(w: World, blockX: number, blockY: number, extraService?: [number, number], vacate?: string): Result {
   const i = idx(w, blockX, blockY);
   const prev = w.tileBuilding[i];
+  const moving = vacate ? w.buildings[vacate] : null;
+  const vi = moving ? idx(w, moving.x, moving.y) : -1;
+  if (moving) w.tileBuilding[vi] = null;
   w.tileBuilding[i] = '__probe';
   w.mapVersion += 1000000; // isolate probe from the path cache
   try {
@@ -34,6 +37,7 @@ function connectivityOk(w: World, blockX: number, blockY: number, extraService?:
     const reach = (x: number, y: number) => isWalkable(w, x, y) && f[idx(w, x, y)] >= 0;
     if (extraService && !reach(extraService[0], extraService[1])) return no('Its service tile would not be reachable from receiving');
     for (const b of Object.values(w.buildings)) {
+      if (b.id === vacate) continue;
       const [sx, sy] = serviceTile(b);
       if (!reach(sx, sy)) return no(`Would cut off access to the ${BUILDINGS[b.kind].name}`);
     }
@@ -44,6 +48,7 @@ function connectivityOk(w: World, blockX: number, blockY: number, extraService?:
     return ok;
   } finally {
     w.tileBuilding[i] = prev;
+    if (moving) w.tileBuilding[vi] = moving.id;
     w.mapVersion -= 1000000;
   }
 }
@@ -78,6 +83,53 @@ export function bestRotation(w: World, kind: BuildingKind, x: number, y: number,
     if (isWalkable(w, sx, sy) && canPlace(w, kind, x, y, r).ok) return r;
   }
   return pref;
+}
+
+/** Where a station can be moved to. Same rules as placing, minus chapter and price, plus a flat crane fee. */
+export function canMove(w: World, id: string, x: number, y: number, rot: number): Result {
+  const b = w.buildings[id];
+  if (!b) return no('No such station');
+  if (isFixedDock(b)) return no('The starting pad and dock are part of the lot');
+  if (b.removing) return no('Being removed');
+  if (b.x === x && b.y === y && b.rot === rot) return no('Already here');
+  if (!inMap(w, x, y)) return no('Outside the yard');
+  if (!isOwned(w, x, y)) return no(`You don't own this plot. Buy it for ${money(landCost(w.landBought))}`);
+  const other = buildingAt(w, x, y);
+  if (other && other.id !== id) return no('Tile is occupied');
+  if (DOCK_KINDS.includes(b.kind) && (y !== 0 || rot !== 0)) return no('Docks need road frontage: front row, facing the yard');
+  const [sx, sy] = serviceTile({ x, y, rot });
+  const own = sx === b.x && sy === b.y; // service tile on the spot it is leaving is fine
+  if (!own && !isWalkable(w, sx, sy)) return no('Needs a clear, owned service tile in front. Press R to rotate.');
+  if (own && !isOwned(w, sx, sy)) return no('Needs an owned service tile');
+  const c = connectivityOk(w, x, y, [sx, sy], id);
+  if (!c.ok) return c;
+  return canAfford(w, MOVE_COST);
+}
+
+export function bestMoveRotation(w: World, id: string, x: number, y: number, pref: number): number {
+  for (let k = 0; k < 4; k++) { const r = (pref + k) % 4; if (canMove(w, id, x, y, r).ok) return r; }
+  return pref;
+}
+
+/** Undo is available for a few seconds after placing, while nothing has touched the station. */
+export function canUndo(w: World, id: string): Result {
+  const b = w.buildings[id];
+  if (!b || b.placedTick === undefined || b.cost === 0) return no('Nothing to undo');
+  if (w.tick - b.placedTick > UNDO_TICKS) return no('Too late to undo. Remove it instead.');
+  if (b.cycle || b.cycles > 0 || b.upgrades.length) return no('Already in use');
+  for (const bid of Object.values(b.buffers)) {
+    const x = w.bufferList[bid];
+    if (total(x.stock) || x.inbound || total(x.claimed)) return no('Already in use');
+  }
+  return ok;
+}
+
+export function canFire(w: World, id: string): Result {
+  const wk = w.workers.find((k) => k.id === id);
+  if (!wk) return no('No such worker');
+  if (wk.leaving) return no('Already leaving');
+  if (w.workers.filter((k) => !k.leaving).length <= 1) return no('You need at least one worker');
+  return ok;
 }
 
 export function canBuyLand(w: World, x: number, y: number): Result {
@@ -211,6 +263,52 @@ export function apply(w: World, c: Command): Result {
       const b = w.buildings[c.id];
       b.removing = true;
       log(w, 'build', `Clearing ${BUILDINGS[b.kind].name.toLowerCase()}: workers will move its stock out first.`);
+      return ok;
+    }
+    case 'undo': {
+      const r = canUndo(w, c.id);
+      if (!r.ok) return r;
+      const b = w.buildings[c.id];
+      for (const bid of Object.values(b.buffers)) delete w.bufferList[bid];
+      delete w.buildings[b.id];
+      delete w.vans[b.id];
+      w.tileBuilding[idx(w, b.x, b.y)] = null;
+      w.mapVersion++;
+      ledger(w, b.cost, 'refund', `Undid ${BUILDINGS[b.kind].name}`);
+      log(w, 'build', `Undid ${BUILDINGS[b.kind].name.toLowerCase()}. Refunded ${money(b.cost)}.`);
+      return ok;
+    }
+    case 'move': {
+      const r = canMove(w, c.id, c.x, c.y, c.rot);
+      if (!r.ok) return r;
+      const b = w.buildings[c.id];
+      ledger(w, -MOVE_COST, 'build', `Moved ${BUILDINGS[b.kind].name}`);
+      // One transaction: footprint, stock, running cycle and reservations all move together.
+      w.tileBuilding[idx(w, b.x, b.y)] = null;
+      b.x = c.x; b.y = c.y; b.rot = c.rot;
+      w.tileBuilding[idx(w, b.x, b.y)] = b.id;
+      w.mapVersion++;
+      // Workers headed here re-route to the new service tile.
+      const mine = new Set(Object.values(b.buffers));
+      for (const wk of w.workers) {
+        const j = wk.job;
+        if (!j) continue;
+        const target = j.phase === 'to_src' || j.phase === 'pickup' ? j.src : j.dst;
+        if (!mine.has(target)) continue;
+        const [tx, ty] = serviceTile(b);
+        if (j.phase === 'pickup' || j.phase === 'drop') { wk.handle = 0; j.phase = j.phase === 'pickup' ? 'to_src' : 'to_dst'; }
+        wk.path = pathTo(w, wk.x, wk.y, tx, ty) ?? [];
+        wk.progress = 0;
+      }
+      log(w, 'build', `Moved ${BUILDINGS[b.kind].name.toLowerCase()} for ${money(MOVE_COST)}. Its stock and jobs moved with it.`);
+      return ok;
+    }
+    case 'fire': {
+      const r = canFire(w, c.id);
+      if (!r.ok) return r;
+      const wk = w.workers.find((k) => k.id === c.id)!;
+      wk.leaving = true;
+      log(w, 'info', `${wk.name} will finish ${wk.cargo ? 'this haul' : 'up'} and leave. Payroll drops to ${money((w.workers.length - 1) * WAGE_PER_DAY)}/day.`);
       return ok;
     }
     case 'cancelRemove': {

@@ -1,9 +1,9 @@
 import {
-  apply, BUILDINGS, CHAPTERS, diagnose, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
+  apply, BUILDINGS, CHAPTERS, diagnose, bestMoveRotation, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
   landCost, serialize, step, loadFirst, bigYard, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
 } from './sim';
 import { Renderer, type ViewState } from './render/renderer';
-import { UI, placementTip, type Game, type Settings, type Tool } from './ui/ui';
+import { UI, placementTip, moveTip, type Game, type Settings, type Tool } from './ui/ui';
 import { Music, Sfx } from './ui/audio';
 
 const SAVE_KEY = 'timber-yard/save';
@@ -27,6 +27,7 @@ function loadSettings(): Settings {
 const view: ViewState = { hover: null, cursor: null, selected: null, mode: 'select', buildKind: null, buildRot: 0, placeOk: false, reduced: false };
 
 const game: Game & { dialogOpen: boolean; lastSave: number } = {
+  moveId: null,
   w: createWorld(1),
   speed: 1,
   paused: true,
@@ -52,6 +53,7 @@ const game: Game & { dialogOpen: boolean; lastSave: number } = {
   setSpeed(s: number) { game.speed = s; game.paused = false; },
   togglePause() { game.paused = !game.paused; },
   startBuild(kind: string) {
+    game.moveId = null;
     if (!kind) { game.buildKind = null; view.buildKind = null; view.mode = 'select'; canvas.classList.remove('placing'); showTip(null); return; }
     game.tool = 'build';
     game.buildKind = kind;
@@ -59,6 +61,15 @@ const game: Game & { dialogOpen: boolean; lastSave: number } = {
     view.mode = 'build';
     canvas.classList.add('placing');
     canvas.focus();
+  },
+  startMove(id: string) {
+    const b = game.w.buildings[id];
+    if (!b) return;
+    game.startBuild(b.kind);
+    game.moveId = id;
+    game.tool = null;
+    view.buildRot = b.rot;
+    forced = null;
   },
   select(s) { game.selected = s; view.selected = s; game.confirmRemove = null; },
   menu() { showMenu(); },
@@ -317,10 +328,11 @@ function refreshPlacement() {
   if (view.mode === 'build' && game.buildKind && t) {
     const key = `${t[0]},${t[1]}`;
     if (forced && forced.tile !== key) forced = null;
-    const rot = forced ? forced.rot : bestRotation(w, game.buildKind as BuildingKind, t[0], t[1], view.buildRot);
+    const mv = game.moveId;
+    const rot = forced ? forced.rot : mv ? bestMoveRotation(w, mv, t[0], t[1], view.buildRot) : bestRotation(w, game.buildKind as BuildingKind, t[0], t[1], view.buildRot);
     placementRot = rot;
     view.buildRot = rot;
-    const r = BUILDINGS[game.buildKind as BuildingKind] ? placementTip(w, game.buildKind, t[0], t[1], rot) : '';
+    const r = mv ? moveTip(w, mv, t[0], t[1], rot) : BUILDINGS[game.buildKind as BuildingKind] ? placementTip(w, game.buildKind, t[0], t[1], rot) : '';
     view.placeOk = r.includes('class="ok"');
     showTip(r);
   } else if (view.mode === 'land' && t) {
@@ -329,6 +341,7 @@ function refreshPlacement() {
   } else showTip(null);
 }
 let placementRot = 0;
+let lastPlaced: string | null = null;
 // R picks a specific rotation for the hovered tile, even if another side would also work.
 let forced: { tile: string; rot: number } | null = null;
 
@@ -346,10 +359,16 @@ function showTip(html: string | null) {
 function actAt(t: [number, number], mx?: number, my?: number) {
   const w = game.w;
   if (view.mode === 'build' && game.buildKind) {
+    if (game.moveId) {
+      const id = game.moveId;
+      const r = game.issue({ t: 'move', id, x: t[0], y: t[1], rot: placementRot });
+      if (r.ok) { game.startBuild(''); game.select({ kind: 'building', id }); }
+      return;
+    }
     const r = game.issue({ t: 'place', kind: game.buildKind as BuildingKind, x: t[0], y: t[1], rot: placementRot });
     if (r.ok) {
       const b = buildingAt(w, t[0], t[1]);
-      if (b) game.select({ kind: 'building', id: b.id });
+      if (b) { game.select({ kind: 'building', id: b.id }); lastPlaced = b.id; }
       game.startBuild('');
     }
     return;
@@ -410,6 +429,13 @@ window.addEventListener('keydown', (e) => {
       f[n].focus();
       e.preventDefault();
     }
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) {
+    e.preventDefault();
+    if (lastPlaced && game.w.buildings[lastPlaced]) { if (game.issue({ t: 'undo', id: lastPlaced }).ok) { game.select(null); lastPlaced = null; } }
+    else flash('Nothing to undo.');
+    ui.update();
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;

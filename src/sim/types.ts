@@ -42,6 +42,7 @@ export interface Building {
   upgrades: StationUpgradeId[];
   cost: number; // what was paid, for refunds
   util: UtilWindow;
+  placedTick?: number; // for undo within the grace window
 }
 
 export interface Worker {
@@ -55,6 +56,7 @@ export interface Worker {
   cargo: { item: ItemId; qty: number } | null;
   handle: number; // ticks left in pickup/drop
   blockedReason: string | null;
+  leaving?: boolean; // let go: finishes the current haul, takes no new work, then leaves
   util: UtilWindow;
 }
 
@@ -206,6 +208,9 @@ export type Command =
   | { t: 'buyLand'; x: number; y: number }
   | { t: 'orderTruck'; grade: TruckGrade }
   | { t: 'hire' }
+  | { t: 'fire'; id: string }
+  | { t: 'move'; id: string; x: number; y: number; rot: number }
+  | { t: 'undo'; id: string }
   | { t: 'priority'; id: string; on: boolean }
   | { t: 'pause'; id: string; on: boolean }
   | { t: 'feed'; id: string; feed: FeedMode }
