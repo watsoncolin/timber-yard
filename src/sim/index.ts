@@ -10,5 +10,5 @@ export * from './campaign';
 export * from './status';
 export * from './save';
 export * from './invariants';
-export { bestJobFor, carryCap, workerSpeed } from './dispatch';
+export { bestJobFor, carryCap, workerSpeed, isSource } from './dispatch';
 export { cycleTicks, readyRecipe, chuteTargets } from './machines';

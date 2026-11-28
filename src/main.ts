@@ -1,0 +1,417 @@
+import {
+  apply, BUILDINGS, CHAPTERS, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
+  landCost, serialize, step, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
+} from './sim';
+import { Renderer, type ViewState } from './render/renderer';
+import { UI, placementTip, type Game, type Settings, type Tool } from './ui/ui';
+import { Sfx } from './ui/audio';
+
+const SAVE_KEY = 'timber-yard/save';
+const LAST_GOOD_KEY = 'timber-yard/last-good';
+const SETTINGS_KEY = 'timber-yard/settings';
+const STEP_MS = 1000 / TPS;
+
+const canvas = document.getElementById('yard') as HTMLCanvasElement;
+const tip = document.getElementById('tip')!;
+const overlay = document.getElementById('overlay')!;
+const dialog = document.getElementById('dialog')!;
+const renderer = new Renderer(canvas);
+const sfx = new Sfx();
+
+function loadSettings(): Settings {
+  const d: Settings = { sfx: 0.5, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, autoPauseDialogs: true };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') }; } catch { return d; }
+}
+
+const view: ViewState = { hover: null, cursor: null, selected: null, mode: 'select', buildKind: null, buildRot: 0, placeOk: false, reduced: false };
+
+const game: Game & { dialogOpen: boolean; lastSave: number } = {
+  w: createWorld(1),
+  speed: 1,
+  paused: true,
+  tool: null,
+  selected: null,
+  buildKind: null,
+  confirmRemove: null,
+  settings: loadSettings(),
+  dialogOpen: false,
+  lastSave: 0,
+  issue(c: Command): Result {
+    const r = applyCmd(c);
+    if (!r.ok) flash(r.reason);
+    return r;
+  },
+  setTool(t: Tool | null) {
+    game.tool = t;
+    if (t !== 'build') { game.buildKind = null; view.buildKind = null; }
+    view.mode = t === 'land' ? 'land' : t === 'build' && game.buildKind ? 'build' : 'select';
+    if (view.mode === 'select') showTip(null);
+    canvas.classList.toggle('placing', view.mode !== 'select');
+  },
+  setSpeed(s: number) { game.speed = s; game.paused = false; },
+  togglePause() { game.paused = !game.paused; },
+  startBuild(kind: string) {
+    if (!kind) { game.buildKind = null; view.buildKind = null; view.mode = 'select'; canvas.classList.remove('placing'); showTip(null); return; }
+    game.tool = 'build';
+    game.buildKind = kind;
+    view.buildKind = kind;
+    view.mode = 'build';
+    canvas.classList.add('placing');
+    canvas.focus();
+  },
+  select(s) { game.selected = s; view.selected = s; game.confirmRemove = null; },
+  menu() { showMenu(); },
+  centerOn(x: number, y: number) { renderer.centerOn(game.w, x, y); },
+};
+
+function applyCmd(c: Command): Result {
+  // Commands apply between ticks: the loop never runs mid-command.
+  const r = apply(game.w, c);
+  if (r.ok) {
+    sfx.unlock();
+    if (['place', 'upgrade', 'stationUpgrade', 'hire', 'buyLand', 'accept'].includes(c.t)) save();
+  }
+  return r;
+}
+
+const ui = new UI(game);
+
+// ---------- saves ----------
+function save() {
+  try {
+    const prev = localStorage.getItem(SAVE_KEY);
+    if (prev) localStorage.setItem(LAST_GOOD_KEY, prev);
+    localStorage.setItem(SAVE_KEY, serialize(game.w));
+    game.lastSave = performance.now();
+  } catch (e) {
+    console.warn('save failed', e);
+  }
+}
+
+function loadSaved(): World | null {
+  for (const k of [SAVE_KEY, LAST_GOOD_KEY]) {
+    const s = localStorage.getItem(k);
+    if (!s) continue;
+    try { return deserialize(s); } catch (e) { console.warn(`could not load ${k}`, e); }
+  }
+  return null;
+}
+
+function newGame(scenario: Scenario) {
+  const seed = (Math.random() * 2 ** 31) | 0;
+  setWorld(createWorld(seed, scenario));
+  save();
+}
+
+function setWorld(w: World) {
+  game.w = w;
+  game.select(null);
+  game.setTool(null);
+  renderer.particles = [];
+  renderer.floaters = [];
+  renderer.centerOn(w, 2.5, 2);
+}
+
+function exportSave() {
+  const blob = new Blob([serialize(game.w)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `timber-yard-day${Math.floor(game.w.tick / (90 * TPS)) + 1}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function importSave() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'application/json,.json';
+  inp.onchange = async () => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    try {
+      setWorld(deserialize(await f.text()));
+      save();
+      closeDialog();
+    } catch (e) {
+      flash(`Import failed: ${(e as Error).message}`);
+    }
+  };
+  inp.click();
+}
+
+// ---------- dialogs ----------
+let wasPaused = false;
+function openDialog(html: string, onBind?: () => void) {
+  if (!game.dialogOpen) wasPaused = game.paused;
+  game.dialogOpen = true;
+  game.paused = true;
+  overlay.hidden = false;
+  dialog.innerHTML = html;
+  onBind?.();
+  (dialog.querySelector('button') as HTMLButtonElement | null)?.focus();
+}
+function closeDialog(resume = true) {
+  overlay.hidden = true;
+  game.dialogOpen = false;
+  game.paused = resume ? wasPaused : true;
+  canvas.focus();
+}
+
+function bind(map: Record<string, () => void>) {
+  dialog.querySelectorAll<HTMLElement>('[data-d]').forEach((el) => el.addEventListener('click', () => map[el.dataset.d!]?.()));
+}
+
+const HELP = `<div class="help">
+  <div><kbd>Space</kbd> pause</div><div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</div>
+  <div><kbd>B</kbd> build · <kbd>L</kbd> land</div><div><kbd>T</kbd> logs · <kbd>H</kbd> crew</div>
+  <div><kbd>U</kbd> upgrades · <kbd>M</kbd> market</div><div><kbd>G</kbd> goals</div>
+  <div><kbd>←↑→↓</kbd> move cursor</div><div><kbd>Enter</kbd> inspect / place</div>
+  <div><kbd>R</kbd> rotate</div><div><kbd>P</kbd> pause station</div>
+  <div><kbd>Esc</kbd> cancel</div><div>Wheel zoom · drag pan</div></div>`;
+
+function showTitle() {
+  const saved = loadSaved();
+  openDialog(`<div class="kicker">A wood-products business</div><h1>Timber Yard</h1><div class="title-art"></div>
+    <p>Buy logs, place equipment, and decide what to make. Your crew hauls everything automatically, and every stack, cart and stalled saw is visible in the yard.</p>
+    <div class="btns">
+      ${saved ? `<button class="btn" data-d="cont">Continue · day ${Math.floor(saved.tick / (90 * TPS)) + 1}, ${money(saved.cash)}</button>` : ''}
+      <button class="btn ${saved ? 'ghost' : ''}" data-d="new">New campaign</button>
+      <button class="btn ghost" data-d="fix" title="One splitter, $100, a board contract. Three days.">Economy fixture</button>
+      <button class="btn ghost" data-d="imp">Import save…</button>
+    </div>${HELP}`, () => bind({
+    cont: () => { setWorld(saved!); closeDialog(false); game.paused = false; },
+    new: () => { newGame('campaign'); closeDialog(false); showChapter(1); },
+    fix: () => { newGame('fixture'); closeDialog(false); game.paused = false; game.setTool('goals'); },
+    imp: importSave,
+  }));
+}
+
+function showChapter(n: number) {
+  if (n > CHAPTERS.length) {
+    openDialog(`<div class="kicker">Campaign complete</div><h1>Established</h1><div class="title-art"></div><p>A full year, loyal buyers, and payroll covered. The yard keeps running in sandbox mode.</p><div class="btns"><button class="btn" data-d="ok">Keep going</button></div>`, () => bind({ ok: () => closeDialog() }));
+    return;
+  }
+  const ch = chapterDef(n);
+  openDialog(`<div class="kicker">Chapter ${n} of ${CHAPTERS.length}</div><h1>${ch.title}</h1><div class="title-art"></div><p>${ch.intro}</p>
+    <p><b style="color:var(--ink)">Unlocked:</b> ${ch.unlocks}</p>
+    <div class="obj" style="border:0;flex-direction:column;gap:4px">${ch.objectives.map((o) => `<div>• ${o.text}</div>`).join('')}</div>
+    <div class="btns"><button class="btn" data-d="ok">${n === 1 ? 'Start' : 'Continue'}</button></div>`, () => bind({
+    ok: () => { closeDialog(false); game.paused = false; if (n === 1) game.setTool('build'); if (n === 2) game.setTool('market'); },
+  }));
+}
+
+function showMenu() {
+  const s = game.settings;
+  openDialog(`<div class="kicker">Paused</div><h1>Menu</h1><div class="title-art"></div>
+    <label>Effects volume <input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-s="sfx"></label>
+    <label>Reduced motion <input type="checkbox" ${s.reduced ? 'checked' : ''} data-s="reduced"></label>
+    <p style="font-size:12px">Music is not in this build. Autosaves at each day change, after purchases, and every 30 seconds.</p>
+    <div class="btns">
+      <button class="btn" data-d="resume">Resume</button>
+      <button class="btn ghost" data-d="save">Save now</button>
+      <button class="btn ghost" data-d="exp">Export save</button>
+      <button class="btn ghost" data-d="imp">Import save…</button>
+      <button class="btn ghost" data-d="title">Title screen</button>
+    </div>${HELP}`, () => {
+    bind({
+      resume: () => closeDialog(),
+      save: () => { save(); flash('Saved.'); },
+      exp: exportSave,
+      imp: importSave,
+      title: () => { save(); closeDialog(false); showTitle(); },
+    });
+    dialog.querySelectorAll<HTMLInputElement>('[data-s]').forEach((el) => el.addEventListener('input', () => {
+      if (el.dataset.s === 'sfx') s.sfx = Number(el.value);
+      if (el.dataset.s === 'reduced') s.reduced = el.checked;
+      applySettings();
+    }));
+  });
+}
+
+function applySettings() {
+  sfx.volume = game.settings.sfx;
+  view.reduced = game.settings.reduced;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(game.settings));
+}
+
+let flashTimer = 0;
+function flash(text: string) {
+  const el = document.getElementById('log')!;
+  const d = document.createElement('div');
+  d.className = 'warn';
+  d.textContent = text;
+  el.prepend(d);
+  clearTimeout(flashTimer);
+  flashTimer = window.setTimeout(() => ui.update(), 2500);
+}
+
+// ---------- input ----------
+let drag: { x: number; y: number; cx: number; cy: number; moved: boolean; button: number } | null = null;
+let mouse: [number, number] | null = null;
+
+function tileAt(mx: number, my: number): [number, number] {
+  const [gx, gy] = renderer.screenToGrid(mx, my);
+  return [Math.floor(gx), Math.floor(gy)];
+}
+
+function refreshPlacement() {
+  const w = game.w;
+  const t = view.hover ?? view.cursor;
+  if (view.mode === 'build' && game.buildKind && t) {
+    const key = `${t[0]},${t[1]}`;
+    if (forced && forced.tile !== key) forced = null;
+    const rot = forced ? forced.rot : bestRotation(w, game.buildKind as BuildingKind, t[0], t[1], view.buildRot);
+    placementRot = rot;
+    view.buildRot = rot;
+    const r = BUILDINGS[game.buildKind as BuildingKind] ? placementTip(w, game.buildKind, t[0], t[1], rot) : '';
+    view.placeOk = r.includes('class="ok"');
+    showTip(r);
+  } else if (view.mode === 'land' && t) {
+    const r = canBuyLand(w, t[0], t[1]);
+    showTip(r.ok ? `<b>Buy plot · ${money(landCost(w.landBought))}</b><span class="ok">Click or Enter</span>` : `<span class="bad">${r.reason}</span>`);
+  } else showTip(null);
+}
+let placementRot = 0;
+// R picks a specific rotation for the hovered tile, even if another side would also work.
+let forced: { tile: string; rot: number } | null = null;
+
+function showTip(html: string | null) {
+  if (!html || !mouse) { tip.hidden = true; return; }
+  tip.hidden = false;
+  tip.innerHTML = html;
+  tip.style.left = `${mouse[0]}px`;
+  tip.style.top = `${mouse[1]}px`;
+}
+
+function actAt(t: [number, number], mx?: number, my?: number) {
+  const w = game.w;
+  if (view.mode === 'build' && game.buildKind) {
+    const r = game.issue({ t: 'place', kind: game.buildKind as BuildingKind, x: t[0], y: t[1], rot: placementRot });
+    if (r.ok) {
+      const b = buildingAt(w, t[0], t[1]);
+      if (b) game.select({ kind: 'building', id: b.id });
+      game.startBuild('');
+    }
+    return;
+  }
+  if (view.mode === 'land') { game.issue({ t: 'buyLand', x: t[0], y: t[1] }); return; }
+  if (mx !== undefined && my !== undefined) {
+    const wid = renderer.pickWorker(w, mx, my, 0);
+    if (wid) { game.select({ kind: 'worker', id: wid }); return; }
+  }
+  const b = buildingAt(w, t[0], t[1]);
+  game.select(b ? { kind: 'building', id: b.id } : null);
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, cx: renderer.cam.x, cy: renderer.cam.y, moved: false, button: e.button };
+  sfx.unlock();
+});
+canvas.addEventListener('pointermove', (e) => {
+  mouse = [e.clientX, e.clientY];
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) > 5) { drag.moved = true; canvas.classList.add('grabbing'); }
+    if (drag.moved) { renderer.cam.x = drag.cx + dx; renderer.cam.y = drag.cy + dy; }
+  }
+  view.hover = tileAt(e.clientX, e.clientY);
+  refreshPlacement();
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (drag && !drag.moved && drag.button === 0) actAt(tileAt(e.clientX, e.clientY), e.clientX, e.clientY);
+  if (drag && !drag.moved && drag.button === 2) { game.startBuild(''); if (view.mode === 'land') game.setTool(null); }
+  drag = null;
+  canvas.classList.remove('grabbing');
+});
+canvas.addEventListener('pointerleave', () => { view.hover = null; mouse = null; showTip(null); });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  renderer.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+}, { passive: false });
+window.addEventListener('blur', () => { drag = null; canvas.classList.remove('grabbing'); });
+
+window.addEventListener('keydown', (e) => {
+  const tgt = e.target as HTMLElement;
+  if (tgt instanceof HTMLInputElement || tgt instanceof HTMLSelectElement || tgt instanceof HTMLTextAreaElement) return;
+  if (game.dialogOpen) { if (e.key === 'Escape') closeDialog(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  const tools: Record<string, Tool> = { b: 'build', l: 'land', t: 'logs', h: 'crew', u: 'upgrades', m: 'market', g: 'goals' };
+  if (k === ' ') { e.preventDefault(); game.togglePause(); }
+  else if (k === '1') game.setSpeed(1);
+  else if (k === '2') game.setSpeed(2);
+  else if (k === '3' || k === '4') game.setSpeed(4);
+  else if (tools[k.toLowerCase()]) { const t = tools[k.toLowerCase()]; game.setTool(game.tool === t ? null : t); }
+  else if (k === 'Escape') {
+    if (view.mode === 'build') game.startBuild('');
+    else if (game.tool) game.setTool(null);
+    else if (game.selected) game.select(null);
+    else showMenu();
+  } else if (k.startsWith('Arrow')) {
+    e.preventDefault();
+    const c = view.cursor ?? (game.selected?.kind === 'building' && game.w.buildings[game.selected.id] ? [game.w.buildings[game.selected.id].x, game.w.buildings[game.selected.id].y] as [number, number] : [2, 2] as [number, number]);
+    const d: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+    const [dx, dy] = d[k];
+    view.cursor = [Math.max(-1, Math.min(game.w.w, c[0] + dx)), Math.max(0, Math.min(game.w.h - 1, c[1] + dy))];
+    view.hover = null;
+    refreshPlacement();
+  } else if (k === 'Enter') {
+    if (view.cursor) actAt(view.cursor);
+  } else if (k === 'r' || k === 'R') {
+    if (view.mode === 'build') {
+      const t = view.hover ?? view.cursor;
+      if (t) { forced = { tile: `${t[0]},${t[1]}`, rot: (placementRot + 1) % 4 }; refreshPlacement(); }
+    }
+    else if (game.selected?.kind === 'building') game.issue({ t: 'rotate', id: game.selected.id });
+  } else if (k === 'p' || k === 'P') {
+    if (game.selected?.kind === 'building') { const b = game.w.buildings[game.selected.id]; if (b) game.issue({ t: 'pause', id: b.id, on: !b.paused }); }
+  } else if (k === 'Delete' || k === 'Backspace') {
+    if (game.selected?.kind === 'building') game.confirmRemove = game.selected.id;
+  } else return;
+  ui.update();
+});
+
+window.addEventListener('resize', () => renderer.resize());
+
+// ---------- loop ----------
+let acc = 0;
+let lastT = performance.now();
+let uiT = 0;
+function frame(now: number) {
+  const dt = Math.min(0.25, (now - lastT) / 1000);
+  lastT = now;
+  const fx: Fx[] = [];
+  if (!game.paused && !game.dialogOpen) {
+    acc += dt * 1000 * game.speed;
+    let n = 0;
+    while (acc >= STEP_MS && n < 40) { step(game.w, fx); acc -= STEP_MS; n++; }
+    if (n === 40) acc = 0;
+  }
+  if (fx.length) {
+    renderer.ingest(game.w, fx, view.reduced);
+    sfx.play(game.w, fx);
+    for (const e of fx) {
+      if (e.t === 'day') save();
+      if (e.t === 'chapter') { save(); showChapter(e.chapter); }
+    }
+  }
+  if (now - game.lastSave > 30000 && !game.paused) save();
+  view.selected = game.selected;
+  const alpha = game.paused ? 0 : acc / STEP_MS;
+  renderer.render(game.w, view, alpha, now / 1000, dt);
+  if (now - uiT > 120) { ui.update(); uiT = now; }
+  requestAnimationFrame(frame);
+}
+
+applySettings();
+renderer.resize();
+renderer.centerOn(game.w, 2.5, 2);
+ui.update();
+showTitle();
+requestAnimationFrame(frame);
+window.addEventListener('beforeunload', () => { if (!game.dialogOpen) save(); });
+
+// debug handle for playtesting from the console
+(window as unknown as { ty: unknown }).ty = { game, save, newGame };

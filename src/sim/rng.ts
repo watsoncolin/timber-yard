@@ -22,3 +22,11 @@ export function hash01(...n: number[]): number {
   }
   return (h >>> 0) / 4294967296;
 }
+
+/** Scramble a user seed so nearby seeds don't produce correlated early draws. */
+export function mixSeed(seed: number): number {
+  let h = (seed ^ 0x9e3779b9) | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) | 0;
+}

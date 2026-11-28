@@ -3,7 +3,7 @@ import {
   type BuildingKind, type ItemId, type SellableId, type TruckGrade,
 } from './content';
 import type { Buffer, Building, Counts, DayStats, LedgerEntry, LogEvent, TruckQuote, UtilWindow, Worker, World } from './types';
-import { rand, randInt } from './rng';
+import { mixSeed, rand, randInt } from './rng';
 import { addContract, rollMarket } from './market';
 
 export const SCHEMA = 1;
@@ -143,7 +143,7 @@ export type Scenario = 'campaign' | 'fixture';
 
 export function createWorld(seed: number, scenario: Scenario = 'campaign'): World {
   const w: World = {
-    schema: SCHEMA, seed, rng: seed >>> 0, tick: 0, nextId: 1, cash: START_CASH,
+    schema: SCHEMA, seed, rng: mixSeed(seed), tick: 0, nextId: 1, cash: START_CASH,
     w: MAP_W, h: MAP_H, owned: new Array(MAP_W * MAP_H).fill(0), tileBuilding: new Array(MAP_W * MAP_H).fill(null),
     mapVersion: 0, landBought: 0, buildings: {}, bufferList: {}, workers: [], trucks: [],
     quotes: {} as World['quotes'], salvageDay: 0,

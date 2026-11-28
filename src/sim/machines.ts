@@ -63,7 +63,13 @@ function tryStart(w: World, b: Building, fx?: Fx[]) {
   if (b.removing) { b.status = 'removing'; return; }
   if (b.paused) { b.status = 'paused'; return; }
   const r = readyRecipe(w, b);
-  if (!r) { b.status = 'starved'; return; }
+  if (!r) {
+    // A full bin is the more actionable cause: even with inputs, no recipe could start.
+    const recipes = BUILDINGS[b.kind].recipes;
+    const blockedBy = (key: string) => recipes.every((rc) => rc.outputs.some((o) => o.buffer === key && space(buf(w, b, key)!) < o.qty));
+    b.status = blockedBy('waste') && b.buffers.waste ? 'waste_blocked' : blockedBy('out') ? 'output_blocked' : 'starved';
+    return;
+  }
   // Reserve every output before starting the cut.
   const need = new Map<string, number>();
   for (const o of r.outputs) need.set(o.buffer, (need.get(o.buffer) ?? 0) + o.qty);

@@ -33,7 +33,7 @@ export interface ItemDef {
 export const ITEMS: Record<ItemId, ItemDef> = {
   straight_log: { id: 'straight_log', name: 'straight log', plural: 'straight logs', sellable: false, basePrice: 0, wholesale: 0, dailyDemand: 0 },
   crooked_log: { id: 'crooked_log', name: 'crooked log', plural: 'crooked logs', sellable: false, basePrice: 0, wholesale: 0, dailyDemand: 0 },
-  firewood: { id: 'firewood', name: 'firewood bundle', plural: 'firewood', sellable: true, basePrice: $(8), wholesale: $(4), dailyDemand: 10 },
+  firewood: { id: 'firewood', name: 'firewood bundle', plural: 'firewood', sellable: true, basePrice: $(8), wholesale: $(3), dailyDemand: 10 },
   board: { id: 'board', name: 'board', plural: 'boards', sellable: true, basePrice: $(11), wholesale: $(7), dailyDemand: 10 },
   offcut: { id: 'offcut', name: 'offcut', plural: 'offcuts', sellable: false, basePrice: 0, wholesale: 0, dailyDemand: 0 },
   mulch: { id: 'mulch', name: 'mulch bag', plural: 'mulch', sellable: true, basePrice: $(6), wholesale: $(3), dailyDemand: 12 },
