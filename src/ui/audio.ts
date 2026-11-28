@@ -78,3 +78,83 @@ export class Sfx {
     }
   }
 }
+
+/**
+ * Gentle generative score: slow pad chords with sparse plucked melody, all synthesized.
+ * Schedules a bar ahead; pauses with the game; volume separate from effects.
+ */
+export class Music {
+  private ctx: AudioContext | null = null;
+  private out: GainNode | null = null;
+  private nextBar = 0;
+  private bar = 0;
+  volume = 0.35;
+  playing = false;
+
+  private ensure() {
+    if (!this.ctx) {
+      try {
+        this.ctx = new AudioContext();
+        this.out = this.ctx.createGain();
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 2400;
+        this.out.connect(lp).connect(this.ctx.destination);
+      } catch { return null; }
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    return this.ctx;
+  }
+
+  unlock() { this.ensure(); }
+
+  // D major-ish progression: I – vi – IV – V, voiced low and open
+  private static CHORDS = [[50, 57, 62, 66], [47, 54, 59, 62], [43, 50, 55, 59], [45, 52, 57, 61]];
+  private static SCALE = [62, 64, 66, 69, 71, 74, 76, 78];
+  private static hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
+
+  /** Call every frame. */
+  tick(active: boolean) {
+    const c = this.ctx;
+    if (!c || !this.out) return;
+    const target = active ? this.volume * 0.22 : 0;
+    this.out.gain.setTargetAtTime(target, c.currentTime, 0.6);
+    if (!active || this.volume <= 0) { this.nextBar = 0; return; }
+    const barLen = 4.8;
+    if (this.nextBar < c.currentTime) this.nextBar = c.currentTime + 0.1;
+    while (this.nextBar < c.currentTime + barLen) {
+      this.scheduleBar(this.nextBar, barLen);
+      this.nextBar += barLen;
+      this.bar++;
+    }
+  }
+
+  private scheduleBar(t: number, len: number) {
+    const c = this.ctx!;
+    const chord = Music.CHORDS[Math.floor(this.bar / 2) % Music.CHORDS.length];
+    for (const m of chord) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = Music.hz(m);
+      const o2 = c.createOscillator(); o2.type = 'triangle'; o2.frequency.value = Music.hz(m) * 1.003;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 1.2);
+      g.gain.linearRampToValueAtTime(0.06, t + len - 0.8);
+      g.gain.linearRampToValueAtTime(0, t + len + 0.6);
+      o.connect(g); o2.connect(g); g.connect(this.out!);
+      o.start(t); o2.start(t); o.stop(t + len + 0.7); o2.stop(t + len + 0.7);
+    }
+    // sparse plucks
+    const n = 2 + ((this.bar * 7) % 3);
+    for (let i = 0; i < n; i++) {
+      if ((this.bar * 13 + i * 5) % 7 === 0) continue;
+      const m = Music.SCALE[(this.bar * 3 + i * 5) % Music.SCALE.length];
+      const at = t + (i * len) / n + 0.2;
+      const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = Music.hz(m);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(0.12, at + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 1.6);
+      o.connect(g).connect(this.out!);
+      o.start(at); o.stop(at + 1.7);
+    }
+  }
+}

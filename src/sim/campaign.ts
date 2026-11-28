@@ -48,6 +48,7 @@ export const CHAPTERS: Chapter[] = [
       { id: 'saw', text: 'Build a sawmill', done: (w) => findKind(w, 'sawmill').length > 0 },
       { id: 'stall', text: 'Clear a stalled machine so it resumes', done: (w) => w.stats.bottlenecksCleared >= 1 },
       { id: 'contract', text: 'Fulfill a contract before its deadline', done: (w) => w.stats.contractsDone >= 1, progress: (w) => `${w.stats.contractsDone}/1` },
+      { id: 'boards', text: 'Ship 30 boards', done: (w) => (w.stats.sold.board ?? 0) >= 30, progress: (w) => `${w.stats.sold.board ?? 0}/30` },
     ],
   },
   {
@@ -70,7 +71,7 @@ export const CHAPTERS: Chapter[] = [
     objectives: [
       { id: 'buyers', text: 'Three repeat buyers (2+ fulfilled contracts each)', done: (w) => Object.values(w.trust).filter((t) => t >= 2).length >= 3, progress: (w) => `${Object.values(w.trust).filter((t) => t >= 2).length}/3` },
       { id: 'year', text: 'Reach day 29 (one full year)', done: (w) => day(w) >= 29, progress: (w) => `day ${day(w)}/29` },
-      { id: 'cash', text: 'Hold cash for next payroll plus a mixed truck', done: (w) => w.cash >= nextPayroll(w) + 3600 },
+      { id: 'cash', text: 'Hold $750 beyond next payroll', done: (w) => w.cash >= nextPayroll(w) + 75000, progress: (w) => `$${Math.max(0, Math.floor((w.cash - nextPayroll(w)) / 100))}/750` },
     ],
   },
 ];

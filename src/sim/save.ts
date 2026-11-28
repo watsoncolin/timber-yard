@@ -10,7 +10,10 @@ export function serialize(w: World): string {
 }
 
 // One migration per schema step. migrations[n] upgrades n -> n+1.
-const migrations: Record<number, (w: any) => any> = {};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const migrations: Record<number, (w: any) => any> = {
+  1: (w) => ({ ...w, coach: { dismissed: [] } }),
+};
 
 export function deserialize(text: string): World {
   const f = JSON.parse(text) as SaveFile;
@@ -26,6 +29,20 @@ export function deserialize(text: string): World {
     w.schema = v;
   }
   return w as World;
+}
+
+export const saveSchema = (text: string): number | null => {
+  try { const f = JSON.parse(text); return f?.kind === 'timber-yard-save' ? f.schema : null; } catch { return null; }
+};
+
+/** Try each candidate in order (current save, then last-good). Returns the first that loads. */
+export function loadFirst(candidates: (string | null)[]): { world: World; index: number } | null {
+  for (let i = 0; i < candidates.length; i++) {
+    const t = candidates[i];
+    if (!t) continue;
+    try { return { world: deserialize(t), index: i }; } catch { /* fall through to the next snapshot */ }
+  }
+  return null;
 }
 
 export type Recording = { seed: number; scenario: Scenario; commands: { tick: number; cmd: Command }[] };

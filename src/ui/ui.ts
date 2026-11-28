@@ -7,10 +7,11 @@ import {
   type StationUpgradeId, type UpgradeId, type World, type FeedMode, pile, logsOnHand, dayTick,
 } from '../sim';
 import { KIND_COLORS } from '../render/buildings';
+import { activeHint } from './coach';
 
 export type Tool = 'build' | 'land' | 'logs' | 'crew' | 'upgrades' | 'market' | 'goals';
 
-export interface Settings { sfx: number; reduced: boolean; autoPauseDialogs: boolean }
+export interface Settings { sfx: number; music: number; reduced: boolean; hints: boolean; autoPauseDialogs: boolean }
 
 export interface Game {
   w: World;
@@ -35,7 +36,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const secs = (t: number) => `${Math.max(0, Math.ceil(t / TPS))}s`;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
-const units = (i: ItemId, n: number) => `${n} ${n === 1 ? ITEMS[i].name : ITEMS[i].plural}`;
+const units_ = (i: ItemId, n: number) => `${n} ${n === 1 ? ITEMS[i].name : ITEMS[i].plural}`;
 
 function btn(label: string, act: string, r: Result | true = true, cls = '') {
   const ok = r === true || r.ok;
@@ -59,7 +60,12 @@ export class UI {
     drawer: document.getElementById('drawer')!,
     insp: document.getElementById('inspector')!,
     log: document.getElementById('log')!,
+    coach: document.getElementById('coach')!,
+    report: document.getElementById('report')!,
   };
+  hintTool: Tool | null = null;
+  hintBuilding: string | null = null;
+  private reportUntil = 0;
   private cache = new Map<HTMLElement, string>();
 
   constructor(private g: Game) {
@@ -88,6 +94,35 @@ export class UI {
     this.els.insp.hidden = !insp;
     if (insp) this.set(this.els.insp, insp);
     this.set(this.els.log, w.log.slice(-6).reverse().map((l) => `<div class="${l.kind}">${esc(l.text)}</div>`).join(''));
+    // coach
+    const h = g.settings.hints ? activeHint(w) : null;
+    this.hintTool = h?.tool ?? null;
+    this.hintBuilding = h?.building?.(w)?.id ?? null;
+    this.els.coach.hidden = !h;
+    if (h) this.set(this.els.coach, `<span class="tag">${h.urgent ? 'Attention' : 'Next'}</span><span>${esc(h.text)}</span>
+      ${h.tool ? `<button class="btn ghost" data-act="tool:${h.tool}">Open ${TOOLS.find((t) => t.id === h.tool)!.label}</button>` : ''}
+      ${this.hintBuilding ? `<button class="btn ghost" data-act="selb:${this.hintBuilding}">Show me</button>` : ''}
+      <button class="close" data-act="dismiss:${h.id}" aria-label="Dismiss hint" title="Dismiss">×</button>`);
+    this.els.coach.classList.toggle('urgent', !!h?.urgent);
+    this.els.report.hidden = performance.now() > this.reportUntil;
+  }
+
+  /** End-of-day summary, shown briefly without pausing. */
+  showReport(w: World) {
+    const d = w.days[w.days.length - 2];
+    if (!d) return;
+    const net = d.revenue - d.spending - d.wages;
+    const units = Object.entries(d.shipped).filter(([, n]) => n).map(([i, n]) => units_(i as ItemId, n!)).join(', ') || 'nothing shipped';
+    const st = topStall(w);
+    this.set(this.els.report, `<button class="close" data-act="closereport" aria-label="Close">×</button>
+      <div class="kicker">Day ${d.day} closed</div>
+      <div class="big ${net >= 0 ? 'up' : 'down'}">${net >= 0 ? '+' : ''}${money(net)}</div>
+      <div class="kv"><span>Sales</span><span>${money(d.revenue)}</span><span>Spending</span><span>${money(d.spending)}</span><span>Wages</span><span>${money(d.wages)}</span></div>
+      <div class="meta" style="margin-top:6px">${esc(units)}</div>
+      ${st ? `<div class="callout" style="margin:8px 0 0"><b>Biggest stall:</b> ${esc(st.label)} (${st.seconds}s).${st.upgrades[0] ? ` <b>${st.upgrades[0].name}</b> could help.` : ''}</div>` : ''}
+      ${d.contractsMissed ? `<div class="why">Missed ${d.contractsMissed} contract${d.contractsMissed > 1 ? 's' : ''}.</div>` : ''}`);
+    this.reportUntil = performance.now() + 14000;
+    this.els.report.hidden = false;
   }
 
   // ---------- top bar ----------
@@ -113,7 +148,7 @@ export class UI {
     const offers = w.contracts.filter((c) => c.state === 'offered').length;
     const ups = UPGRADES.filter((u) => canUpgrade(w, u.id).ok).length;
     const dots: Partial<Record<Tool, number>> = { market: offers, upgrades: ups };
-    return TOOLS.map((t) => `<button data-act="tool:${t.id}" aria-pressed="${this.g.tool === t.id}" aria-keyshortcuts="${t.key}">
+    return TOOLS.map((t) => `<button data-act="tool:${t.id}" aria-pressed="${this.g.tool === t.id}" aria-keyshortcuts="${t.key}" class="${this.hintTool === t.id && this.g.tool !== t.id ? 'pulse' : ''}">
         <span>${t.label}</span><kbd>${t.key}</kbd>${dots[t.id] ? `<i class="dot">${dots[t.id]}</i>` : ''}</button>`).join('');
   }
 
@@ -249,7 +284,7 @@ export class UI {
     for (const c of active) {
       const dl = (c.deadlineDay - d) * DAY_TICKS + ticksToDayEnd(w);
       s += `<div class="card sel"><div class="row"><span class="title">${esc(buyerName(c.buyer))}</span><b class="num">${money(c.qty * c.price)}</b></div>
-        <div class="meta">${c.delivered}/${units(c.item, c.qty)} at ${money(c.price)} · due in ${secs(dl)} (end of day ${c.deadlineDay})</div>
+        <div class="meta">${c.delivered}/${units_(c.item, c.qty)} at ${money(c.price)} · due in ${secs(dl)} (end of day ${c.deadlineDay})</div>
         <div class="bar"><span style="width:${pct(c.delivered / c.qty)};background:var(--ok)"></span></div>
         <div class="meta" style="font-size:11px">Shipped ${c.item === 'board' ? 'boards' : ITEMS[c.item].plural} go to this contract before spot sale.</div></div>`;
     }
@@ -257,7 +292,7 @@ export class UI {
       const canAcc: Result = active.length >= MAX_ACTIVE_CONTRACTS ? { ok: false, reason: `At most ${MAX_ACTIVE_CONTRACTS} active contracts` } : { ok: true };
       const spot = w.market.today[c.item].price;
       s += `<div class="card"><div class="row"><span class="title">${c.featured ? '★ ' : ''}${esc(buyerName(c.buyer))}${(w.trust[c.buyer] ?? 0) >= 2 ? ' · repeat' : ''}</span><b class="num">${money(c.qty * c.price)}</b></div>
-        <div class="meta">${units(c.item, c.qty)} at ${money(c.price)} each (spot today ${money(spot)}) by end of day ${c.deadlineDay}.</div>
+        <div class="meta">${units_(c.item, c.qty)} at ${money(c.price)} each (spot today ${money(spot)}) by end of day ${c.deadlineDay}.</div>
         <div class="meta" style="font-size:11px">Paid in full on fulfillment. If late: delivered units paid at 50% and the buyer trusts you less. Offer expires end of day ${c.offerExpiresDay}.</div>
         <div class="btns">${btn('Accept', `accept:${c.id}`, canAcc)}</div></div>`;
     }
@@ -402,6 +437,9 @@ export class UI {
       case 'remove': run({ t: 'remove', id: b }); g.confirmRemove = null; break;
       case 'unremove': run({ t: 'cancelRemove', id: b }); break;
       case 'desel': g.select(null); break;
+      case 'selb': g.select({ kind: 'building', id: b }); { const bb = g.w.buildings[b]; if (bb) g.centerOn(bb.x + 0.5, bb.y + 0.5); } break;
+      case 'dismiss': if (!g.w.coach.dismissed.includes(b)) g.w.coach.dismissed.push(b); break;
+      case 'closereport': this.reportUntil = 0; break;
       case 'selw': { g.select({ kind: 'worker', id: b }); break; }
       case 'standing': run({ t: 'standing', enabled: !g.w.standing.enabled }); break;
       case 'thr': run({ t: 'standing', enabled: g.w.standing.enabled, threshold: g.w.standing.threshold + Number(b) }); break;

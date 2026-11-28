@@ -15,6 +15,7 @@ export interface ViewState {
   buildRot: number;
   placeOk: boolean;
   reduced: boolean;
+  marker?: string | null; // station the coach is pointing at
 }
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; r: number }
@@ -300,6 +301,16 @@ export class Renderer {
 
     if (sel) this.drawLinks(w, sel);
     this.drawBadges(w);
+    const mk = v.marker ? w.buildings[v.marker] : null;
+    if (mk) {
+      const bounce = v.reduced ? 0 : Math.sin(t * 5) * 4;
+      const [x, y] = iso(mk.x + 0.5, mk.y + 0.5, 58 + bounce);
+      ctx.fillStyle = '#fff6dc';
+      ctx.strokeStyle = '#1c1712';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x - 7, y - 10); ctx.lineTo(x + 7, y - 10); ctx.lineTo(x + 7, y - 2); ctx.lineTo(x + 12, y - 2); ctx.lineTo(x, y + 9); ctx.lineTo(x - 12, y - 2); ctx.lineTo(x - 7, y - 2); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
 
     // particles and floaters
     for (const p of this.particles) {

@@ -6,7 +6,7 @@ import type { Buffer, Building, Counts, DayStats, LedgerEntry, LogEvent, TruckQu
 import { mixSeed, rand, randInt } from './rng';
 import { addContract, rollMarket } from './market';
 
-export const SCHEMA = 1;
+export const SCHEMA = 2;
 
 export const DIRS: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]];
 
@@ -141,10 +141,11 @@ export function quoteFor(w: World, grade: TruckGrade): TruckQuote {
 
 export type Scenario = 'campaign' | 'fixture';
 
-export function createWorld(seed: number, scenario: Scenario = 'campaign'): World {
+export function createWorld(seed: number, scenario: Scenario = 'campaign', size: { w: number; h: number } = { w: MAP_W, h: MAP_H }): World {
+  const W = size.w, H = size.h;
   const w: World = {
     schema: SCHEMA, seed, rng: mixSeed(seed), tick: 0, nextId: 1, cash: START_CASH,
-    w: MAP_W, h: MAP_H, owned: new Array(MAP_W * MAP_H).fill(0), tileBuilding: new Array(MAP_W * MAP_H).fill(null),
+    w: W, h: H, owned: new Array(W * H).fill(0), tileBuilding: new Array(W * H).fill(null),
     mapVersion: 0, landBought: 0, buildings: {}, bufferList: {}, workers: [], trucks: [],
     quotes: {} as World['quotes'], salvageDay: 0,
     van: { nextTick: sec(12), leftTick: -9999, carried: 0 }, pickup: null,
@@ -157,7 +158,7 @@ export function createWorld(seed: number, scenario: Scenario = 'campaign'): Worl
       received: {}, produced: {}, consumed: {}, sold: {}, disposed: {}, contractsDone: 0, upgradesBought: 0,
       bottlenecksCleared: 0, net: 0, startCash: START_CASH,
     },
-    days: [], ledger: [], log: [],
+    days: [], ledger: [], log: [], coach: { dismissed: [] },
   };
   // Starting lot: 5 x 4 along the road (road runs along y = -1).
   for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) w.owned[idx(w, x, y)] = 1;

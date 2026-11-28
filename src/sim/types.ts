@@ -192,6 +192,7 @@ export interface World {
   days: DayStats[]; // index = day-1, bounded
   ledger: LedgerEntry[]; // bounded
   log: LogEvent[]; // bounded
+  coach: { dismissed: string[] }; // onboarding hints the player closed (schema 2)
 }
 
 export type Command =

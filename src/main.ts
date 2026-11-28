@@ -1,10 +1,10 @@
 import {
   apply, BUILDINGS, CHAPTERS, TPS, bestRotation, buildingAt, canBuyLand, chapterDef, createWorld, deserialize, money,
-  landCost, serialize, step, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
+  landCost, serialize, step, loadFirst, saveSchema, SCHEMA, type BuildingKind, type Command, type Fx, type Result, type Scenario, type World,
 } from './sim';
 import { Renderer, type ViewState } from './render/renderer';
 import { UI, placementTip, type Game, type Settings, type Tool } from './ui/ui';
-import { Sfx } from './ui/audio';
+import { Music, Sfx } from './ui/audio';
 
 const SAVE_KEY = 'timber-yard/save';
 const LAST_GOOD_KEY = 'timber-yard/last-good';
@@ -17,9 +17,10 @@ const overlay = document.getElementById('overlay')!;
 const dialog = document.getElementById('dialog')!;
 const renderer = new Renderer(canvas);
 const sfx = new Sfx();
+const music = new Music();
 
 function loadSettings(): Settings {
-  const d: Settings = { sfx: 0.5, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, autoPauseDialogs: true };
+  const d: Settings = { sfx: 0.5, music: 0.35, hints: true, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, autoPauseDialogs: true };
   try { return { ...d, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') }; } catch { return d; }
 }
 
@@ -89,12 +90,15 @@ function save() {
 }
 
 function loadSaved(): World | null {
-  for (const k of [SAVE_KEY, LAST_GOOD_KEY]) {
-    const s = localStorage.getItem(k);
-    if (!s) continue;
-    try { return deserialize(s); } catch (e) { console.warn(`could not load ${k}`, e); }
-  }
-  return null;
+  const main = localStorage.getItem(SAVE_KEY), lastGood = localStorage.getItem(LAST_GOOD_KEY);
+  const r = loadFirst([main, lastGood]);
+  if (!r) return null;
+  const text = r.index === 0 ? main! : lastGood!;
+  const v = saveSchema(text);
+  // Keep the untouched original before a migrated copy ever overwrites it.
+  if (v !== null && v < SCHEMA) localStorage.setItem(`timber-yard/pre-migration-v${v}`, text);
+  if (r.index > 0) console.warn('Current save unreadable; loaded last-good snapshot.');
+  return r.world;
 }
 
 function newGame(scenario: Scenario) {
@@ -204,8 +208,10 @@ function showMenu() {
   const s = game.settings;
   openDialog(`<div class="kicker">Paused</div><h1>Menu</h1><div class="title-art"></div>
     <label>Effects volume <input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-s="sfx"></label>
+    <label>Music volume <input type="range" min="0" max="1" step="0.05" value="${s.music}" data-s="music"></label>
     <label>Reduced motion <input type="checkbox" ${s.reduced ? 'checked' : ''} data-s="reduced"></label>
-    <p style="font-size:12px">Music is not in this build. Autosaves at each day change, after purchases, and every 30 seconds.</p>
+    <label>Show hints <input type="checkbox" ${s.hints ? 'checked' : ''} data-s="hints"></label>
+    <p style="font-size:12px">Autosaves at each day change, after purchases, and every 30 seconds.</p>
     <div class="btns">
       <button class="btn" data-d="resume">Resume</button>
       <button class="btn ghost" data-d="save">Save now</button>
@@ -223,6 +229,8 @@ function showMenu() {
     dialog.querySelectorAll<HTMLInputElement>('[data-s]').forEach((el) => el.addEventListener('input', () => {
       if (el.dataset.s === 'sfx') s.sfx = Number(el.value);
       if (el.dataset.s === 'reduced') s.reduced = el.checked;
+      if (el.dataset.s === 'music') s.music = Number(el.value);
+      if (el.dataset.s === 'hints') { s.hints = el.checked; if (s.hints) game.w.coach.dismissed = []; }
       applySettings();
     }));
   });
@@ -230,7 +238,9 @@ function showMenu() {
 
 function applySettings() {
   sfx.volume = game.settings.sfx;
+  music.volume = game.settings.music;
   view.reduced = game.settings.reduced;
+  document.body.classList.toggle('reduced', game.settings.reduced);
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(game.settings));
 }
 
@@ -307,6 +317,7 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   drag = { x: e.clientX, y: e.clientY, cx: renderer.cam.x, cy: renderer.cam.y, moved: false, button: e.button };
   sfx.unlock();
+  music.unlock();
 });
 canvas.addEventListener('pointermove', (e) => {
   mouse = [e.clientX, e.clientY];
@@ -393,12 +404,15 @@ function frame(now: number) {
     renderer.ingest(game.w, fx, view.reduced);
     sfx.play(game.w, fx);
     for (const e of fx) {
-      if (e.t === 'day') save();
+      if (e.t === 'day') { save(); ui.showReport(game.w); }
       if (e.t === 'chapter') { save(); showChapter(e.chapter); }
     }
   }
   if (now - game.lastSave > 30000 && !game.paused) save();
   view.selected = game.selected;
+  view.marker = ui.hintBuilding;
+  document.body.classList.toggle('inspecting', !!game.selected);
+  music.tick(!game.paused && !game.dialogOpen);
   const alpha = game.paused ? 0 : acc / STEP_MS;
   renderer.render(game.w, view, alpha, now / 1000, dt);
   if (now - uiT > 120) { ui.update(); uiT = now; }
